@@ -82,9 +82,12 @@ Limitations, stated the same way they are recorded internally: the measurements 
 
 WED XL sends one opt-in cohort of admitted documents to SubQ Savant 1.4 so it can trace dependency chains and compare claims with source evidence across files in the same request. The CLI checks citations locally and writes a separate `ANALYSIS.json`. A cited hypothesis is not proof, and this report never feeds the retirement gate. For live runs, use the compatible analysis route and explicitly list the documents under `analysis_include`; this can send whole files, not only approved excerpts. See [Configuration](CONFIG.md#optional-cohort-analysis) before using live analysis and [Validation](VALIDATION.md#long-context-evidence) for the observed benefits and limits.
 
+On a 101-document public corpus (CPython 3.14.9 standard library + llama.cpp `ggml` sources), one XL request used a median 479,065 input / 24,234 completion tokens and 244 s, versus 503,741 / 320,071 / 3,226.9 s summed for a 17-map + reduce baseline. Offline adjudication of the six completed XL reports found 21 distinct finding units, 13 of which the map-reduce output did not report - accumulated across runs, not produced by a single request. This is not an equal-compute comparison and does not establish intrinsic superiority of either method. Corpus pins, admission lists, commands, scoring and reproduction limits: [docs/DEMO-XL.md](docs/DEMO-XL.md).
+
 - [Configuration](CONFIG.md): approved packets, owner findings, retention and spend.
 - [Providers](PROVIDERS.md): routes, controls, pricing limits, telemetry and caveats.
 - [Recovery](RECOVERY.md): exact Git/vault proof, cross-workspace citations and receipts.
 - [Operations](OPERATIONS.md): scope, batch procedure, verification and interruptions.
 - [Validation](VALIDATION.md): executed gates, PoC measurements and non-claims.
+- [XL vs map-reduce demo](docs/DEMO-XL.md): corpus pins, admission lists, commands, scoring and reproduction limits.
 - [Apache License 2.0](LICENSE).

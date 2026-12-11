@@ -1,0 +1,6 @@
+{
+  "decision": {"backend": "subq", "max_call_microusd": 5000},
+  "generation": {"backend": "openrouter", "model": "nvidia/nemotron-3.5-lightning", "minimum_reasoning": false, "max_call_microusd": 1000000},
+  "limits": {"max_calls": 4, "max_spend_microusd": 2000000, "rate_retries": 1, "timeout_seconds": 45, "batch_items": 12},
+  "workspaces": {}
+}

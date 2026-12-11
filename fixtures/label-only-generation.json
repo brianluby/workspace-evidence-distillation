@@ -1,0 +1,145 @@
+{
+  "records": [
+    {
+      "id": "C01",
+      "note": "RETAIN",
+      "sources": ["S1"]
+    },
+    {
+      "id": "C02",
+      "note": "RETAIN",
+      "sources": ["S1", "S3"]
+    },
+    {
+      "id": "C03",
+      "note": "RETAIN",
+      "sources": ["S1", "S3"]
+    },
+    {
+      "id": "C04",
+      "note": "RETAIN",
+      "sources": ["S1", "S3"]
+    },
+    {
+      "id": "C05",
+      "note": "RETAIN",
+      "sources": ["S3"]
+    },
+    {
+      "id": "C06",
+      "note": "RETAIN",
+      "sources": ["S3"]
+    },
+    {
+      "id": "C07",
+      "note": "RETAIN",
+      "sources": ["S3"]
+    },
+    {
+      "id": "C08",
+      "note": "RETAIN",
+      "sources": ["S3"]
+    },
+    {
+      "id": "C09",
+      "note": "RETAIN",
+      "sources": ["S2", "S3"]
+    },
+    {
+      "id": "C10",
+      "note": "RETAIN",
+      "sources": ["S2"]
+    },
+    {
+      "id": "C11",
+      "note": "RETAIN",
+      "sources": ["S2", "S3"]
+    },
+    {
+      "id": "C12",
+      "note": "UNKNOWN",
+      "sources": ["S1", "S2", "S4"]
+    },
+    {
+      "id": "C13",
+      "note": "UNKNOWN",
+      "sources": ["S1", "S2", "S4"]
+    },
+    {
+      "id": "C14",
+      "note": "RETAIN",
+      "sources": ["S5"]
+    },
+    {
+      "id": "C15",
+      "note": "RETAIN",
+      "sources": ["S5", "S6", "S8"]
+    },
+    {
+      "id": "C16",
+      "note": "RETAIN",
+      "sources": ["S5", "S7"]
+    },
+    {
+      "id": "C17",
+      "note": "RETAIN",
+      "sources": ["S5", "S7"]
+    },
+    {
+      "id": "C18",
+      "note": "REDUNDANT",
+      "sources": ["S5", "S6"]
+    },
+    {
+      "id": "C19",
+      "note": "REDUNDANT",
+      "sources": ["S8"]
+    },
+    {
+      "id": "C20",
+      "note": "RETAIN",
+      "sources": ["S5", "S7"]
+    },
+    {
+      "id": "C21",
+      "note": "REDUNDANT",
+      "sources": ["S5", "S7"]
+    },
+    {
+      "id": "C22",
+      "note": "UNKNOWN",
+      "sources": ["S6"]
+    },
+    {
+      "id": "C23",
+      "note": "UNKNOWN",
+      "sources": ["S7"]
+    },
+    {
+      "id": "C24",
+      "note": "RETAIN",
+      "sources": ["S9"]
+    },
+    {
+      "id": "C25",
+      "note": "RETAIN",
+      "sources": ["S9", "S10"]
+    },
+    {
+      "id": "C26",
+      "note": "RETAIN",
+      "sources": ["S9", "S10"]
+    },
+    {
+      "id": "C27",
+      "note": "REDUNDANT",
+      "sources": ["S10"]
+    },
+    {
+      "id": "C28",
+      "note": "UNKNOWN",
+      "sources": ["S10", "S11"]
+    }
+  ],
+  "groups": []
+}

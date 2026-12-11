@@ -1,0 +1,6 @@
+{
+  "decision": {"backend": "openrouter", "model": "perplexity/pplx-decider-v1.3:free"},
+  "generation": {"backend": "openrouter", "model": "nvidia/nemotron-3.5-lightning:free", "minimum_reasoning": false},
+  "limits": {"max_calls": 16, "max_spend_microusd": 0, "rate_retries": 1, "timeout_seconds": 45, "batch_items": 12},
+  "workspaces": {}
+}

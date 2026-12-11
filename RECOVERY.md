@@ -1,0 +1,33 @@
+# Recovery and canonical references
+
+Do not remove a workspace on the basis of a recommendation. Confirm operational ownership, allowed dependencies, independently stored essential evidence, and a recovery path first. This CLI does not promote a package to a vault, push commits, change refs, rebuild old artifacts, or approve retirement.
+
+## Evidence classes
+
+1. **Local commit match:** a regular file's raw bytes match a blob at a local `HEAD`; the source commit and blob appear in inventory. CRLF/filters, LFS pointers, gitlinks, absent Git, and pointer-only linked worktrees do not give a false byte match. This check does not prove remote publication or standalone Git recovery. Nested repos are not a root repository. Do not interpret `LOCAL_COMMIT_ONLY` as a full `fsck`.
+2. **Independent Git check:** under `preserved`, key by source-file SHA-256 and give `{"kind":"git","git_dir":"<absolute path to independent object repository>","commit":"<full 40- or 64-character object ID>","path":"relative/file"}`. The tool checks the pinned commit/tree path, verified blob size and raw SHA-256 from the independent object store. Mirrors may not use common dirs, alternates, promisor packs, or linked object paths. Git operations are object reads; fetching, hooks and working-tree status are not used. A commit can still be pruned later unless the operator keeps it reachable and maintains backups.
+3. **Canonical existing knowledge:** use `{"kind":"vault","record":"<absolute path to canonical note>","record_sha256":"<exact note digest>","relation":"represented","rationale":"Which fact or decision is covered and why"}`. `superseded` is also allowed. The tool verifies the record bytes and disjointness; the operator attests the semantic relation. Multiple differently worded findings can cite the same note without copying it. This is not exact original-byte reconstruction. Use the documented owner-reviewed distillation if this is new knowledge, and promote it separately only after review.
+4. **Exact matches across workspaces:** sorted sources share a coverage index for exact copies verified in independent Git or already archived by a completed workspace in the batch. The later receipt records the prior canonical reference and the current origin. Unpreserved duplicates do not become independently recoverable merely because they occur twice. Within a workspace, records coalesce identical candidate bytes and retain the relative paths and local Git evidence. New model consolidation is a reported draft. To create one new canonical finding for related workspaces, bind the same exact `reviewed.distilled` text to each source's digest. The first completed workspace in canonical order retains the note; subsequent workspaces cite its record ID, keeping their own origins, without duplicating the note. For a supersession that refers to existing knowledge, use a vault pin.
+
+## Receipt integrity and review
+
+- `.run.json` binds the mode, normalized config digest and exact source set. `.receipts/<id>.json` binds the rechecked source snapshot to the expected package names, SHA-256, measured allocation, and recommendation. Keep output directories under trusted operator control; these are integrity checks, not signed attestations.
+- On resume the tool re-inventories current sources, checks artifact counts/bytes and revalidates preservation against current policy. Batch coverage and finding indexes must agree with manifest records or validated zero-package provenance. An archive reference must bind an actual member with the source digest and approved policy pin. Changed state or inconsistent evidence refuses the stale receipt. `resumed:true` adds no inference calls; original timing and counts are retained.
+- When nothing new is needed, no package directory is emitted. Preserve the small receipt alongside the canonical reference. In a package, use the `origins`, `coverage` and source IDs in `MANIFEST.json`; treat `SUMMARY.md` as the compact human view. Check each ZIP member against the manifest's source SHA-256 before any downstream use; do not extract into source trees.
+- Distinguish frozen historical reports from verified current measurements. For example, a historical report of 7/7 tests with no standalone result is not itself a reason to preserve a workspace, while a missing currently required rebuild input may be.
+
+## Standalone recovery
+
+Keep the complete batch output (including `.receipts/` and referenced sibling packages) and any independent object stores. Record the SHA-256 of the exact `.receipts/<workspace-id>.json` bytes in the independently retained review packet. Use the trusted pin, not a newly calculated digest of an untrusted receipt.
+
+```text
+evidence-distill recover list OUTPUT WORKSPACE_ID RECEIPT_SHA256
+evidence-distill recover verify OUTPUT WORKSPACE_ID RECEIPT_SHA256 SOURCE_SHA256
+evidence-distill recover restore OUTPUT WORKSPACE_ID RECEIPT_SHA256 SOURCE_SHA256 DESTINATION_FILE
+```
+
+`list` shows record IDs, source digests, sizes, all origin paths and recorded locations. A listing is not proof that a recorded location still works. `verify` checks the actual selected payload against the source digest and length. `restore` writes the same verified bytes to a **new file path**: `DESTINATION_FILE` names the new file, whose parent directory must already exist, be private, and lie outside sources and recovery stores. It does not extract archive paths or overwrite files. The destination filesystem must support hard links for no-clobber publication of the staged file (e.g. NTFS). Verification and restoration do not require the original workspace, inference, or session history. The commands recover archived members, exact batch duplicates, independent Git blobs, and byte-identical canonical files. They do not recover source bytes from a documentary note, distilled finding, `LOCAL_COMMIT_ONLY` entry, or unpreserved record.
+
+## Evidence check before retirement
+
+`evidence-distill retirement-check CONFIG OUTPUT WORKSPACE RECEIPT_SHA256 DEPENDENCY_REVIEW.json DEPENDENCY_REVIEW_SHA256` is read-only. It separately checks preservation and active operational references: the fresh controller review must match a re-scan of the declared static authorities, and any claimed relocation must still be referenced and byte-verified. A documentary `vault` pin is not exact unless its digest equals the source digest and the bytes still verify. If the artifact itself is not needed, use explicit owner-reviewed distillation or immateriality rather than a family/hash index. An unresolved, blocked, incomplete, or drifted receipt is ineligible. See [Operations](OPERATIONS.md) for the review file contract and the independent approval and apply gates.

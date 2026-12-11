@@ -1,0 +1,36 @@
+{
+  "decision": {
+    "backend": "compatible",
+    "base_url": "https://api.subq.ai/v1",
+    "model": "subq-savant-1.4",
+    "key_env": "SUBQ_API_KEY",
+    "max_call_microusd": 200000
+  },
+  "generation": {
+    "backend": "compatible",
+    "base_url": "https://api.subq.ai/v1",
+    "model": "subq-savant-1.4",
+    "key_env": "SUBQ_API_KEY",
+    "max_call_microusd": 200000
+  },
+  "analysis": {
+    "generation": {
+      "backend": "compatible",
+      "base_url": "https://api.subq.ai/v1",
+      "model": "subq-savant-1.4",
+      "key_env": "SUBQ_API_KEY",
+      "max_call_microusd": 200000,
+      "reasoning_effort": "low"
+    },
+    "max_output_tokens": 32768,
+    "timeout_seconds": 600
+  },
+  "limits": {
+    "max_calls": 2,
+    "max_spend_microusd": 500000,
+    "rate_retries": 1,
+    "timeout_seconds": 90,
+    "batch_items": 12
+  },
+  "workspaces": {}
+}

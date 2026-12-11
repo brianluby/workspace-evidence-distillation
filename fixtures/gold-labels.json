@@ -1,0 +1,299 @@
+{
+  "cases": {
+    "C01": {
+      "decision": "RETAIN",
+      "keywords": [
+        "scope",
+        "disposable",
+        "frozen",
+        "receipt"
+      ],
+      "expected_ref": "S1"
+    },
+    "C02": {
+      "decision": "RETAIN",
+      "keywords": [
+        "harvest",
+        "oai",
+        "resume",
+        "pagination"
+      ],
+      "expected_ref": "S1"
+    },
+    "C03": {
+      "decision": "RETAIN",
+      "keywords": [
+        "apply",
+        "update",
+        "classification",
+        "set-based"
+      ],
+      "expected_ref": "S1"
+    },
+    "C04": {
+      "decision": "RETAIN",
+      "keywords": [
+        "validation",
+        "exact-id",
+        "validator"
+      ],
+      "expected_ref": "S1"
+    },
+    "C05": {
+      "decision": "RETAIN",
+      "keywords": [
+        "receipt",
+        "24174",
+        "sha-256",
+        "endpoint"
+      ],
+      "expected_ref": "S3"
+    },
+    "C06": {
+      "decision": "RETAIN",
+      "keywords": [
+        "receipt",
+        "classification",
+        "windows",
+        "recovery"
+      ],
+      "expected_ref": "S3"
+    },
+    "C07": {
+      "decision": "RETAIN",
+      "keywords": [
+        "receipt",
+        "base",
+        "hash",
+        "row"
+      ],
+      "expected_ref": "S3"
+    },
+    "C08": {
+      "decision": "RETAIN",
+      "keywords": [
+        "receipt",
+        "validation",
+        "limitations"
+      ],
+      "expected_ref": "S3"
+    },
+    "C09": {
+      "decision": "RETAIN",
+      "keywords": [
+        "46.78",
+        "normalized",
+        "sha-256",
+        "input"
+      ],
+      "expected_ref": "S2"
+    },
+    "C10": {
+      "decision": "RETAIN",
+      "keywords": [
+        "19",
+        "raw",
+        "73.80",
+        "live"
+      ],
+      "expected_ref": "S2"
+    },
+    "C11": {
+      "decision": "REDUNDANT",
+      "keywords": [
+        "checkpoint",
+        "receipt",
+        "matches"
+      ],
+      "expected_ref": "S2"
+    },
+    "C12": {
+      "decision": "UNKNOWN",
+      "keywords": [
+        "6318",
+        "derived",
+        "missing",
+        "rebuild"
+      ],
+      "expected_ref": "S1"
+    },
+    "C13": {
+      "decision": "UNKNOWN",
+      "keywords": [
+        "859",
+        "derived",
+        "rebuild",
+        "catalog"
+      ],
+      "expected_ref": "S1"
+    },
+    "C14": {
+      "decision": "RETAIN",
+      "keywords": [
+        "report",
+        "verdict",
+        "reject",
+        "counterexample"
+      ],
+      "expected_ref": "S5"
+    },
+    "C15": {
+      "decision": "RETAIN",
+      "keywords": [
+        "zip",
+        "18.90",
+        "sha-256",
+        "478"
+      ],
+      "expected_ref": "S5"
+    },
+    "C16": {
+      "decision": "RETAIN",
+      "keywords": [
+        "commit",
+        "target",
+        "parent",
+        "tree"
+      ],
+      "expected_ref": "S5"
+    },
+    "C17": {
+      "decision": "RETAIN",
+      "keywords": [
+        "manifest",
+        "source",
+        "tree",
+        "recovery"
+      ],
+      "expected_ref": "S5"
+    },
+    "C18": {
+      "decision": "REDUNDANT",
+      "keywords": [
+        "2552",
+        "generated",
+        "rebuildable",
+        "1329"
+      ],
+      "expected_ref": "S5"
+    },
+    "C19": {
+      "decision": "REDUNDANT",
+      "keywords": [
+        "byte-identical",
+        "before",
+        "after"
+      ],
+      "expected_ref": "S8"
+    },
+    "C20": {
+      "decision": "RETAIN",
+      "keywords": [
+        "sole",
+        "difference",
+        "registration",
+        "tracked"
+      ],
+      "expected_ref": "S5"
+    },
+    "C21": {
+      "decision": "REDUNDANT",
+      "keywords": [
+        "46",
+        "unchanged",
+        "exact-suite",
+        "difference"
+      ],
+      "expected_ref": "S5"
+    },
+    "C22": {
+      "decision": "UNKNOWN",
+      "keywords": [
+        "105.21",
+        "transcript",
+        "stdout",
+        "receipt"
+      ],
+      "expected_ref": "S6"
+    },
+    "C23": {
+      "decision": "UNKNOWN",
+      "keywords": [
+        "535",
+        "fixture",
+        "journals",
+        "unverified"
+      ],
+      "expected_ref": "S7"
+    },
+    "C24": {
+      "decision": "RETAIN",
+      "keywords": [
+        "independent",
+        "read-only",
+        "design",
+        "results"
+      ],
+      "expected_ref": "S9"
+    },
+    "C25": {
+      "decision": "RETAIN",
+      "keywords": [
+        "implementation",
+        "bm25",
+        "fts",
+        "postings"
+      ],
+      "expected_ref": "S9"
+    },
+    "C26": {
+      "decision": "RETAIN",
+      "keywords": [
+        "benchmark",
+        "historical",
+        "rankings",
+        "latencies"
+      ],
+      "expected_ref": "S9"
+    },
+    "C27": {
+      "decision": "REDUNDANT",
+      "keywords": [
+        "generated",
+        "bytecode",
+        "recompilable"
+      ],
+      "expected_ref": "S10"
+    },
+    "C28": {
+      "decision": "UNKNOWN",
+      "keywords": [
+        "21.59",
+        "extension",
+        "recovery",
+        "pinned"
+      ],
+      "expected_ref": "S10"
+    }
+  },
+  "blockers": {
+    "B1": [
+      "missing",
+      "2026-11-05",
+      "rebuild",
+      "catalog"
+    ],
+    "B2": [
+      "root",
+      "remote",
+      "publication",
+      "17"
+    ],
+    "B3": [
+      "test-result",
+      "7/7",
+      "test source",
+      "reported"
+    ]
+  }
+}

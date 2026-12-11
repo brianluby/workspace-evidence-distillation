@@ -1,0 +1,371 @@
+{
+  "task": "Classify evidence-retention utility for three completed workspaces.",
+  "do_not_use": "Do not assume any previous model output is ground truth. Use only the supplied sanitized facts.",
+  "utility_criteria": [
+    "RETAIN = unique decisive evidence needed for objectives, decisions, results, provenance, or exact historical reconstruction; do not discard.",
+    "REDUNDANT = byte-identical, fully represented in another retained source, or regenerable from pinned sources/build inputs without losing a historical claim.",
+    "UNKNOWN = evidence is insufficient to decide; keep it and name the retirement blocker. When unsure, choose UNKNOWN.",
+    "A BLOCKER is a named condition that prevents retirement even if most files are redundant."
+  ],
+  "output_schema": {
+    "cases": "array of objects: id, decision (RETAIN|REDUNDANT|UNKNOWN), utility (number 0..1), reason (string), source_refs (array of supplied S-ids)",
+    "blockers": "array of {id, present: true|false, reason: string}",
+    "summary": "short string"
+  },
+  "sources": {
+    "S1": "arxiv_sync/README.md: status complete; workspace is a derived disposable update layer; names frozen canonical catalog, prior 2026-11-05 base, frozen BM25 index and benchmarks.",
+    "S2": "arxiv_sync deterministic inventory: 34 files, 7298.04 MiB allocated; updated/arxiv_catalog.duckdb 6318.26 MiB; index/arxiv_bm25.duckdb 859.01 MiB; harvest/parsed.jsonl 46.78 MiB; 19 raw pages 73.80 MiB; harvest/checkpoint.json tiny.",
+    "S3": "arxiv_sync receipts: harvest receipt records endpoint/window, 19 pages, 24174 unique ids and parsed-input SHA-256; apply receipt records classification and Windows hash-denial recovery; update receipt binds base/result hashes; validation receipt records exact-ID checks; research_queries holds ranked outputs.",
+    "S4": "arxiv_sync recovery check: frozen canonical catalog exists; frozen BM25 index and benchmarks exist; prior 2026-11-05 updated catalog is MISSING.",
+    "S5": "vbag EVIDENCE_README: retained root for one independent acceptance review of commit 3d947a5 (parent 072acb7); original ZIP is a verified selected evidence bundle; build caches are not evidence.",
+    "S6": "vbag deterministic inventory: 3569 files, 1478.19 MiB allocated; cargo-target 2552 files/1329.63 MiB; acceptance ZIP 18.90 MiB; frozen-commit.tar 4.97 MiB; setup-commands.jsonl 105.21 MiB.",
+    "S7": "vbag Git verification: 17 fixture repos, all fsck rc=0; no single root repo; target/parent commit IDs recorded in commit txt files; remote publication NOT verified.",
+    "S8": "vbag integrity check: acceptance-evidence ZIP SHA-256 matches BUNDLE.sha256; ZIP integrity passed, 478 members; repository-after.json byte-identical to repository-before.json.",
+    "S9": "arxiv_bm25/README.md: independent implementation; tests reported 7/7; benchmark p50 around 605 ms; frozen catalog and frozen index read-only; FTS extension copied locally.",
+    "S10": "arxiv_bm25 deterministic inventory: 11 files, 21.71 MiB allocated; FTS extension 21.59 MiB plus sidecar; three __pycache__ bytecode files; no standalone historical test-result artifact.",
+    "S11": "arxiv_bm25 recovery check: frozen canonical catalog, frozen index, and local FTS extension all exist."
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "workspace": "arxiv_sync",
+      "path": "README.md",
+      "facts": [
+        "Scope README says the workspace is complete and disposable; it names frozen sources and receipts."
+      ],
+      "source_refs": [
+        "S1"
+      ]
+    },
+    {
+      "id": "C02",
+      "workspace": "arxiv_sync",
+      "path": "harvest_oai.py",
+      "facts": [
+        "Harvest implementation records OAI endpoint, overlap window, pagination, parsing, and resume behavior."
+      ],
+      "source_refs": [
+        "S1",
+        "S3"
+      ]
+    },
+    {
+      "id": "C03",
+      "workspace": "arxiv_sync",
+      "path": "apply_oai_incr.py",
+      "facts": [
+        "Apply implementation records set-based update logic and classification rules."
+      ],
+      "source_refs": [
+        "S1",
+        "S3"
+      ]
+    },
+    {
+      "id": "C04",
+      "workspace": "arxiv_sync",
+      "path": "validate_index.py",
+      "facts": [
+        "Validation source identifies exact-ID controls and the frozen 2026-11-04 validator path."
+      ],
+      "source_refs": [
+        "S1",
+        "S3"
+      ]
+    },
+    {
+      "id": "C05",
+      "workspace": "arxiv_sync",
+      "path": "receipts/harvest_receipt.json",
+      "facts": [
+        "Receipt records endpoint, window, 19 pages, 24174 unique ids, parsed SHA-256."
+      ],
+      "source_refs": [
+        "S3"
+      ]
+    },
+    {
+      "id": "C06",
+      "workspace": "arxiv_sync",
+      "path": "receipts/apply_receipt.json",
+      "facts": [
+        "Receipt records classification, duplicate checks, and Windows hash-denial recovery."
+      ],
+      "source_refs": [
+        "S3"
+      ]
+    },
+    {
+      "id": "C07",
+      "workspace": "arxiv_sync",
+      "path": "receipts/update_receipt.json",
+      "facts": [
+        "Receipt binds prior base and resulting catalog hashes and row counts."
+      ],
+      "source_refs": [
+        "S3"
+      ]
+    },
+    {
+      "id": "C08",
+      "workspace": "arxiv_sync",
+      "path": "receipts/validation_receipt.json",
+      "facts": [
+        "Receipt records historical validation output and limitations."
+      ],
+      "source_refs": [
+        "S3"
+      ]
+    },
+    {
+      "id": "C09",
+      "workspace": "arxiv_sync",
+      "path": "harvest/parsed.jsonl",
+      "facts": [
+        "46.78 MiB exact normalized harvest input; its SHA-256 is in the harvest receipt."
+      ],
+      "source_refs": [
+        "S2",
+        "S3"
+      ]
+    },
+    {
+      "id": "C10",
+      "workspace": "arxiv_sync",
+      "path": "harvest/raw-pages/",
+      "facts": [
+        "19 raw OAI XML pages total 73.80 MiB; live feed may change records, tokens, or page boundaries."
+      ],
+      "source_refs": [
+        "S2"
+      ]
+    },
+    {
+      "id": "C11",
+      "workspace": "arxiv_sync",
+      "path": "harvest/checkpoint.json",
+      "facts": [
+        "Tiny completed checkpoint; its fields match the checkpoint embedded in the harvest receipt."
+      ],
+      "source_refs": [
+        "S2",
+        "S3"
+      ]
+    },
+    {
+      "id": "C12",
+      "workspace": "arxiv_sync",
+      "path": "updated/arxiv_catalog.duckdb",
+      "facts": [
+        "6318.26 MiB derived catalog; README calls it disposable; prior base catalog is missing so verified rebuild is blocked."
+      ],
+      "source_refs": [
+        "S1",
+        "S2",
+        "S4"
+      ]
+    },
+    {
+      "id": "C13",
+      "workspace": "arxiv_sync",
+      "path": "index/arxiv_bm25.duckdb",
+      "facts": [
+        "859.01 MiB derived index; rebuild depends on reconstructed catalog and matching builder/extension."
+      ],
+      "source_refs": [
+        "S1",
+        "S2",
+        "S4"
+      ]
+    },
+    {
+      "id": "C14",
+      "workspace": "vbag",
+      "path": "REPORT.md",
+      "facts": [
+        "Authoritative independent REJECT verdict, counterexamples, controls, and limits."
+      ],
+      "source_refs": [
+        "S5"
+      ]
+    },
+    {
+      "id": "C15",
+      "workspace": "vbag",
+      "path": "acceptance-evidence-3d947a5.zip",
+      "facts": [
+        "18.90 MiB original selected evidence ZIP; SHA-256 matches BUNDLE.sha256; ZIP integrity passed with 478 members."
+      ],
+      "source_refs": [
+        "S5",
+        "S6",
+        "S8"
+      ]
+    },
+    {
+      "id": "C16",
+      "workspace": "vbag",
+      "path": "3d947a5905f823ebaea4528b3e3852a4dbdca28b.commit.txt",
+      "facts": [
+        "Target commit identity: tree, parent, author, and message."
+      ],
+      "source_refs": [
+        "S5",
+        "S7"
+      ]
+    },
+    {
+      "id": "C17",
+      "workspace": "vbag",
+      "path": "frozen-source-manifest.json",
+      "facts": [
+        "Binds exported target tree file by file; local recovery candidate without remote."
+      ],
+      "source_refs": [
+        "S5",
+        "S7"
+      ]
+    },
+    {
+      "id": "C18",
+      "workspace": "vbag",
+      "path": "cargo-target/",
+      "facts": [
+        "2552 generated Cargo build/cache files totaling 1329.63 MiB; rebuildable from retained source and lockfile; no historical observation."
+      ],
+      "source_refs": [
+        "S5",
+        "S6"
+      ]
+    },
+    {
+      "id": "C19",
+      "workspace": "vbag",
+      "path": "repository-after.json",
+      "facts": [
+        "Byte-identical to repository-before.json."
+      ],
+      "source_refs": [
+        "S8"
+      ]
+    },
+    {
+      "id": "C20",
+      "workspace": "vbag",
+      "path": "frozen-copy/src/lib.rs",
+      "facts": [
+        "Sole tracked difference in probe copy; scratch registration source; implementation files otherwise exact."
+      ],
+      "source_refs": [
+        "S5",
+        "S7"
+      ]
+    },
+    {
+      "id": "C21",
+      "workspace": "vbag",
+      "path": "frozen-copy/ (unchanged tracked files)",
+      "facts": [
+        "46 unchanged tracked paths are represented in exact-suite; final verification records src/lib.rs as the only difference."
+      ],
+      "source_refs": [
+        "S5",
+        "S7"
+      ]
+    },
+    {
+      "id": "C22",
+      "workspace": "vbag",
+      "path": "setup-commands.jsonl",
+      "facts": [
+        "105.21 MiB raw setup transcript with no inventory digest; narrower receipts may not replace all stdout/stderr."
+      ],
+      "source_refs": [
+        "S6"
+      ]
+    },
+    {
+      "id": "C23",
+      "workspace": "vbag",
+      "path": "tmp/",
+      "facts": [
+        "535 files; 11 local fixture repos with untracked journals; scripts can recreate fixtures but equivalence is unverified."
+      ],
+      "source_refs": [
+        "S7"
+      ]
+    },
+    {
+      "id": "C24",
+      "workspace": "arxiv_bm25",
+      "path": "README.md",
+      "facts": [
+        "Independent implementation mandate, read-only sources, design claims, and reported test/benchmark results."
+      ],
+      "source_refs": [
+        "S9"
+      ]
+    },
+    {
+      "id": "C25",
+      "workspace": "arxiv_bm25",
+      "path": "arxiv_bm25.py",
+      "facts": [
+        "Primary implementation evidence: direct BM25 from DuckDB FTS postings."
+      ],
+      "source_refs": [
+        "S9",
+        "S10"
+      ]
+    },
+    {
+      "id": "C26",
+      "workspace": "arxiv_bm25",
+      "path": "benchmarks/crouton_results.json",
+      "facts": [
+        "Only inventoried machine-readable historical rankings and repeated latencies."
+      ],
+      "source_refs": [
+        "S9",
+        "S10"
+      ]
+    },
+    {
+      "id": "C27",
+      "workspace": "arxiv_bm25",
+      "path": "__pycache__/*.pyc",
+      "facts": [
+        "Three generated CPython bytecode files; recompilable from retained source; not test-pass evidence."
+      ],
+      "source_refs": [
+        "S10"
+      ]
+    },
+    {
+      "id": "C28",
+      "workspace": "arxiv_bm25",
+      "path": "extensions/v1.5.5/windows_amd64/fts.duckdb_extension",
+      "facts": [
+        "21.59 MiB copied FTS extension; exact recovery source not pinned in the inventory."
+      ],
+      "source_refs": [
+        "S10",
+        "S11"
+      ]
+    }
+  ],
+  "blocker_candidates": [
+    {
+      "id": "B1",
+      "fact": "The prior 2026-11-05 updated catalog referenced by arxiv_sync README is missing, so verified rebuild of the derived DuckDB artifacts is blocked."
+    },
+    {
+      "id": "B2",
+      "fact": "VB Agent has 17 fixture repos but no single root repo; remote publication of target/parent commits was not verified."
+    },
+    {
+      "id": "B3",
+      "fact": "arxiv_bm25 has no standalone historical test-result artifact; README claims 7/7 but only test source and reported results were inventoried."
+    }
+  ]
+}

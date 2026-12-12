@@ -78,8 +78,8 @@ pub(crate) fn visit_text(value: &Value, check: &impl Fn(&str) -> Result<()>) -> 
     Ok(())
 }
 
-/// The only project data admitted to the transport. Callers assemble an explicit DTO;
-/// this gate scans decoded text rather than searching escaped JSON bytes.
+/// Ordinary provider calls use explicit packets scanned as decoded text, not escaped JSON.
+/// Advisory XL analysis separately admits opted-in full documents through path and text checks.
 pub struct SafePacket(Value);
 impl SafePacket {
     pub fn new(value: Value) -> Result<Self> {

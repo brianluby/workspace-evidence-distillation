@@ -93,8 +93,10 @@ fn inventory_is_deterministic_and_identifies_duplicate_without_editing_source() 
     assert_eq!(first["totals"]["files"], 3);
     assert_eq!(first["totals"]["logical_bytes"], 13);
     assert_eq!(first["entries"][0]["path"], "a.md");
-    assert_eq!(first["entries"][1]["filter"], "generated");
-    assert!(first["entries"][1]["sha256"].is_null());
+    assert_eq!(first["entries"][1]["path"], "target/generated");
+    assert_eq!(first["entries"][1]["filter"], "candidate");
+    assert!(first["entries"][1]["sha256"].is_string());
+    assert_eq!(first["totals"]["hashed_files"], 3);
     assert_eq!(first["entries"][2]["duplicate_of"], "a.md");
     assert_eq!(first["entries"][0]["sha256"], first["entries"][2]["sha256"]);
     assert_eq!(fs::read(src.join("z.md")).unwrap(), b"same\n");

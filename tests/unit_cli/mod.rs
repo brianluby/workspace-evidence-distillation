@@ -363,6 +363,30 @@ fn extras_policies_and_default_in_workspace_manifest() {
 }
 
 #[test]
+fn inventory_ambiguous_target_extra_blocks_forbid_candidates() {
+    let lab = Lab::new();
+    let src = lab.dir("ws");
+    fs::write(src.join("report.json"), b"report").unwrap();
+    put_json(
+        &src.join("wed-unit.json"),
+        json!({
+            "schema": "wed-unit/1", "id": "extra-target", "kind": "benchmark",
+            "extras_policy": "forbid_candidates",
+            "members": {"report.json": {"digest": sha(b"report")}}
+        }),
+    );
+    fs::create_dir(src.join("target")).unwrap();
+    fs::write(src.join("target/decisions.md"), b"unique").unwrap();
+    let report = ok(cli(&["unit-check"], &[&src]));
+    assert_eq!(report["completeness"]["unlisted_candidate_count"], 1);
+    assert_eq!(
+        report["completeness"]["status"],
+        "INCOMPLETE_UNDECLARED_EXTRAS"
+    );
+    assert_eq!(report["disposition"], "RETAINED_INCOMPLETE");
+}
+
+#[test]
 fn unit_manifest_root_binding_replay_and_mutation_falsifiers() {
     let lab = Lab::new();
     let src = lab.dir("orig");

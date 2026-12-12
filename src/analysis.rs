@@ -17,9 +17,8 @@ pub const MAX_TOTAL_BYTES: usize = 12 * 1024 * 1024;
 pub struct WorkspaceMeta {
     pub snapshot: String,
     pub recommendation: String,
-    pub issues: Vec<String>,
-    pub blockers: Vec<String>,
-    pub claims: Vec<String>,
+    // Receipt issues can contain operator notes. Only their count is XL metadata.
+    pub issue_count: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -161,16 +160,12 @@ pub fn prompt(
     let mut index = String::new();
     for (workspace, meta) in &corpus.workspaces {
         index.push_str(&format!(
-            "- {}: snapshot={} recommendation={} issues={} blockers={}\n",
+            "- {}: snapshot={} recommendation={} issues={}\n",
             index_string(workspace),
             index_string(&meta.snapshot),
             index_string(&meta.recommendation),
-            meta.issues.len(),
-            meta.blockers.len()
+            meta.issue_count
         ));
-        for claim in &meta.claims {
-            index.push_str(&format!("  claim: {}\n", index_string(claim)));
-        }
     }
     for (i, doc) in corpus.docs.iter().enumerate() {
         index.push_str(&format!(
@@ -610,9 +605,7 @@ mod tests {
             WorkspaceMeta {
                 snapshot: "s1".into(),
                 recommendation: "READY_FOR_OWNER_REVIEW".into(),
-                issues: vec![],
-                blockers: vec![],
-                claims: vec!["all tests passed".into()],
+                issue_count: 0,
             },
         );
         corpus.add_workspace(
@@ -620,9 +613,7 @@ mod tests {
             WorkspaceMeta {
                 snapshot: "s2".into(),
                 recommendation: "READY_FOR_OWNER_REVIEW".into(),
-                issues: vec![],
-                blockers: vec![],
-                claims: vec![],
+                issue_count: 0,
             },
         );
         let target_text = "seed = \"9f4a2c81\"\nrows = 12\n";
@@ -916,15 +907,13 @@ mod tests {
             WorkspaceMeta {
                 snapshot: "s".into(),
                 recommendation: "HOLD\n- injected".into(),
-                issues: vec![],
-                blockers: vec![],
-                claims: vec!["claim\nline".into()],
+                issue_count: 2,
             },
         );
         let p = prompt(&corpus, "0123456789abcdef0123456789abcdef", 32768, false).unwrap();
         assert!(!p.contains("\n- spoof"));
         assert!(!p.contains("\n- injected"));
-        assert!(!p.contains("claim\nline"));
+        assert!(p.contains("issues=2"));
         assert!(p.contains("\\n"));
     }
 }

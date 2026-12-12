@@ -143,6 +143,9 @@ impl Mock {
                         })
                         .collect::<BTreeMap<_, _>>();
                     json!({"answers":cases})
+                } else if body["model"] == "fixture-xl" {
+                    let report = json!({"dependency_chains":[],"audit_findings":[]});
+                    json!({"choices":[{"finish_reason":"stop","message":{"content":report.to_string()}}]})
                 } else {
                     let input: Value =
                         serde_json::from_str(body["messages"][1]["content"].as_str().unwrap())
@@ -205,6 +208,137 @@ fn batch_with_line(
 }
 fn fixture_chat() -> Value {
     json!({"backend":"compatible","base_url":"https://127.0.0.1:443/v1","key_env":"DISTILL_SYNTHETIC_CHAT_KEY","model":"fixture"})
+}
+
+const XL_TEXT: &str = "admitted café\r\nsecond line\n";
+
+fn xl_fixture(lab: &Lab) -> (Mock, Config, PathBuf, [String; 2]) {
+    let mock = Mock::start(None, Some(0.0), false);
+    let base = ROUTES.with_borrow(|r| r.as_ref().unwrap().base.clone());
+    let selected = lab.dir("selected");
+    let other = lab.dir("other");
+    fs::write(selected.join("review.md"), XL_TEXT).unwrap();
+    fs::write(selected.join("omitted.md"), "omitted evidence").unwrap();
+    fs::write(other.join("other.md"), "other evidence").unwrap();
+    let id = |root: &Path| crate::inventory::root_id(&files::directory(root).unwrap());
+    let config = json!({
+        "analysis":{"generation":{"backend":"compatible","base_url":base,"model":"fixture-xl"}},
+        "workspaces":{
+            (id(&selected)):{"analysis_include":["review.md"],
+                "reported_findings":["local finding", "api_key=synthetic-selected"],
+                "operational_blockers":["local blocker"]},
+            (id(&other)):{"reported_findings":["api_key=synthetic-unselected"],
+                "operational_blockers":["other blocker"]}
+        }
+    });
+    let path = lab.0.join("config.json");
+    fs::write(&path, config.to_string()).unwrap();
+    let paths = [selected, other].map(|p| p.to_str().unwrap().to_owned());
+    (mock, Config::load(&path).unwrap(), lab.dir("out"), paths)
+}
+
+#[test]
+fn xl_request_contains_only_explicit_evidence_and_no_workspace_notes() {
+    let lab = Lab::new();
+    let (mut mock, cfg, out, paths) = xl_fixture(&lab);
+    let result = crate::batch::run(&cfg, &out, &paths, false).unwrap();
+    assert_eq!(result["workspaces"].as_array().unwrap().len(), 2);
+    let report: Value = files::read_json(&out.join("ANALYSIS.json")).unwrap();
+    assert_eq!(report["advisory_only"], true);
+    assert_eq!(report["corpus"].as_object().unwrap().len(), 2);
+    let requests = mock.finish();
+    assert_eq!(requests.len(), 1);
+    let body = &requests[0].1;
+    assert_eq!(body["model"], "fixture-xl");
+    let prompt = body["messages"][1]["content"].as_str().unwrap();
+    assert_eq!(prompt.matches("<evidence_doc nonce=").count(), 1);
+    let id = crate::inventory::root_id(&files::directory(Path::new(&paths[0])).unwrap());
+    assert!(prompt.contains(&format!(
+        "workspace=\"{id}\" path=\"review.md\" sha256=\"{}\" bytes=\"{}\">\nL0001: admitted café\nL0002: second line\n</evidence_doc>",
+        files::hash(XL_TEXT.as_bytes()),
+        XL_TEXT.len()
+    )));
+    let wire = body.to_string();
+    for withheld in [
+        "synthetic-unselected",
+        "synthetic-selected",
+        "local finding",
+        "local blocker",
+        "other blocker",
+        "omitted evidence",
+        "other evidence",
+        "omitted.md",
+        "other.md",
+    ] {
+        assert!(!wire.contains(withheld), "unapproved XL request data");
+    }
+}
+
+fn reset_xl_hooks() {
+    crate::batch::BEFORE_XL_INVENTORY.set(None);
+    crate::batch::BEFORE_XL_READ.set(None);
+}
+
+fn assert_xl_refused(expected: &str) {
+    let lab = Lab::new();
+    let (mut mock, cfg, out, paths) = xl_fixture(&lab);
+    let result = crate::batch::run(&cfg, &out, &paths, false);
+    assert!(mock.finish().is_empty(), "unexpected XL dispatch");
+    assert_eq!(fs::read_dir(out.join(".calls")).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(out.join(".receipts")).unwrap().count(), 2);
+    assert!(!out.join("ANALYSIS.json").exists());
+    let error = format!("{:#}", result.unwrap_err());
+    assert!(error.contains(expected), "{error}");
+    assert!(!error.contains("mutated") && !error.contains(".md"));
+    assert!(!error.contains("selected"), "{error}");
+    assert!(!error.contains(env!("CARGO_MANIFEST_DIR")), "{error}");
+}
+
+#[test]
+fn xl_refuses_same_length_mutation_before_reservation() {
+    reset_xl_hooks();
+    crate::batch::BEFORE_XL_READ.set(Some(|root| {
+        let changed = XL_TEXT.replace("admitted", "mutated!");
+        assert_eq!(changed.len(), XL_TEXT.len());
+        fs::write(root.join("review.md"), changed).unwrap();
+    }));
+    assert_xl_refused("analysis inclusion changed");
+}
+
+#[test]
+fn xl_refuses_length_change_before_reservation() {
+    reset_xl_hooks();
+    crate::batch::BEFORE_XL_READ.set(Some(|root| {
+        fs::write(root.join("review.md"), "mutated").unwrap();
+    }));
+    assert_xl_refused("analysis inclusion changed");
+}
+
+#[test]
+fn xl_refuses_snapshot_drift_even_if_included_document_is_unchanged() {
+    reset_xl_hooks();
+    crate::batch::BEFORE_XL_INVENTORY.set(Some(|root| {
+        fs::write(root.join("omitted.md"), "mutated evidence").unwrap();
+    }));
+    assert_xl_refused("analysis workspace snapshot changed");
+}
+
+#[test]
+fn xl_resume_refuses_changed_document_without_spending_again() {
+    let lab = Lab::new();
+    let (mut mock, cfg, out, paths) = xl_fixture(&lab);
+    crate::batch::run(&cfg, &out, &paths, false).unwrap();
+    let report = fs::read(out.join("ANALYSIS.json")).unwrap();
+    crate::batch::run(&cfg, &out, &paths, false).unwrap();
+    fs::write(Path::new(&paths[0]).join("review.md"), "mutated").unwrap();
+    let err = crate::batch::run(&cfg, &out, &paths, false).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("completed workspace snapshot changed")
+    );
+    assert_eq!(mock.finish().len(), 1);
+    assert_eq!(fs::read_dir(out.join(".calls")).unwrap().count(), 2);
+    assert_eq!(fs::read(out.join("ANALYSIS.json")).unwrap(), report);
 }
 
 #[test]

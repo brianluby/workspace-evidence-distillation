@@ -261,9 +261,7 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
             analysis::WorkspaceMeta {
                 snapshot: result_row.snapshot.clone(),
                 recommendation: result_row.recommendation.clone(),
-                issues: result_row.issues.clone(),
-                blockers: policy.operational_blockers.clone(),
-                claims: policy.reported_findings.clone(),
+                issue_count: result_row.issues.len(),
             },
         ));
         result.push(json!({"id":id,"workspace":root.file_name().and_then(|p|p.to_str()),"snapshot":result_row.snapshot,"recommendation":result_row.recommendation,
@@ -272,7 +270,6 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
             "resumed":resumed,"tool_ms":result_row.tool_ms}));
     }
     let analysis_row = if let Some(a) = &c.analysis {
-        let corpus = cohort_corpus(c, a, &cohorts)?;
         let existing = out.join("ANALYSIS.json");
         Some(if existing.is_file() {
             // Resume must not spend again. Reuse only a report bound to the same
@@ -290,16 +287,16 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
             );
             advisory_summary(&prior)?
         } else {
+            // Only a fresh call needs the corpus; reuse must not re-inventory the cohort.
+            let corpus = cohort_corpus(c, a, &cohorts)?;
             if client.is_none() {
                 client = Some(Client::new(c)?);
             }
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_nanos();
-            let nonce =
-                files::hash(format!("{stamp}:{}", c.hash()?).as_bytes())[..32].to_owned();
-            let prompt =
-                analysis::prompt(&corpus, &nonce, a.max_output_tokens, a.budget_guidance)?;
+            let nonce = files::hash(format!("{stamp}:{}", c.hash()?).as_bytes())[..32].to_owned();
+            let prompt = analysis::prompt(&corpus, &nonce, a.max_output_tokens, a.budget_guidance)?;
             let raw = client
                 .as_ref()
                 .unwrap()
@@ -312,7 +309,9 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
     } else {
         None
     };
-    Ok(json!({"mode":if offline{"OFFLINE"}else{"LIVE_OPT_IN"},"workspaces":result,"analysis":analysis_row}))
+    Ok(
+        json!({"mode":if offline{"OFFLINE"}else{"LIVE_OPT_IN"},"workspaces":result,"analysis":analysis_row}),
+    )
 }
 
 fn advisory_summary(report: &Value) -> Result<Value> {
@@ -339,6 +338,13 @@ fn advisory_summary(report: &Value) -> Result<Value> {
     }))
 }
 
+#[cfg(test)]
+thread_local! {
+    // One-shot filesystem mutations at the two XL revalidation boundaries.
+    pub(crate) static BEFORE_XL_INVENTORY: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_XL_READ: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+}
+
 fn cohort_corpus(
     c: &Config,
     a: &crate::config::Analysis,
@@ -353,7 +359,15 @@ fn cohort_corpus(
         if policy.analysis_include.is_empty() {
             continue;
         }
+        #[cfg(test)]
+        if let Some(mutate) = BEFORE_XL_INVENTORY.take() {
+            mutate(root);
+        }
         let inv = inventory::inspect_with_policy(root, &policy.archive, &policy.profiles)?;
+        ensure!(
+            inv.snapshot == meta.snapshot,
+            "analysis workspace snapshot changed; preserve output and start a new reviewed run"
+        );
         for path in &policy.analysis_include {
             // Whole files leave the machine here, so apply the same path gate as
             // share/archive selection, not only the content scan.
@@ -362,7 +376,9 @@ fn cohort_corpus(
                 .entries
                 .binary_search_by(|e| e.path.as_str().cmp(path))
                 .map(|i| &inv.entries[i])
-                .map_err(|_| anyhow::anyhow!("analysis inclusion is absent from inventory: {path}"))?;
+                .map_err(|_| {
+                    anyhow::anyhow!("analysis inclusion is absent from inventory: {path}")
+                })?;
             ensure!(
                 entry.filter == "candidate",
                 "analysis inclusion is not a candidate artifact"
@@ -379,8 +395,19 @@ fn cohort_corpus(
                 });
                 continue;
             }
-            let mut f = inventory::open_source(root, path)?;
-            let bytes = files::read_bounded(&mut f, analysis::MAX_DOC_BYTES as u64)?;
+            #[cfg(test)]
+            if let Some(mutate) = BEFORE_XL_READ.take() {
+                mutate(root);
+            }
+            // Bind the bytes consumed by the prompt, not a separate fingerprint read.
+            const CHANGED: &str = "analysis inclusion changed or unreadable; preserve output and start a new reviewed run";
+            let bytes = inventory::open_source(root, path)
+                .and_then(|f| files::read_bounded(f, entry.logical_bytes))
+                .map_err(|_| anyhow::anyhow!(CHANGED))?;
+            ensure!(
+                bytes.len() as u64 == entry.logical_bytes && files::hash(&bytes) == sha,
+                CHANGED
+            );
             let text = String::from_utf8(bytes).context("analysis inclusion is not UTF-8 text")?;
             privacy::check_text(&text)?;
             corpus.add_doc(analysis::Doc {

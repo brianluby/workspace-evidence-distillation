@@ -32,6 +32,8 @@ pub struct Entry {
     pub logical_bytes: u64,
     pub allocated_bytes: Option<u64>,
     pub filter: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generated_by: Option<&'static str>,
     pub sha256: Option<String>,
     pub duplicate_of: Option<String>,
     pub git: Option<GitMatch>,
@@ -77,23 +79,139 @@ fn git_name(p: &Path) -> bool {
         .is_some_and(|n| n.eq_ignore_ascii_case(".git"))
 }
 
-fn filter(path: &str, generated: &BTreeSet<String>, profiles: &[Ecosystem]) -> &'static str {
-    let universal = generated.iter().any(|root| {
-        path == root
-            || path
-                .strip_prefix(root)
-                .is_some_and(|rest| rest.starts_with('/'))
-    }) || path.split('/').any(|s| {
-        [
-            "target",
-            "cargo-target",
-            "node_modules",
-            "__pycache__",
-            ".git",
-            ".venv",
-        ]
-        .iter()
-        .any(|g| s.eq_ignore_ascii_case(g))
+// A marker is evidence for specific outputs, not a blanket subtree exclusion.
+// Use the already checked plain-file handle and restore it for candidate hashing.
+fn marker_rule(name: &str, f: &mut fs::File, rust: bool) -> Result<Option<&'static str>> {
+    const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+    let rule = match name {
+        // The size cap is local policy; the standard prefix requires no newline.
+        "CACHEDIR.TAG" => files::read_bounded(&mut *f, 4 * 1024)
+            .is_ok_and(|bytes| bytes.starts_with(SIGNATURE))
+            .then_some("cachedir_tag"),
+        ".rustc_info.json" if rust => files::read_bounded(&mut *f, 64 * 1024)
+            .and_then(|bytes| files::parse_json::<serde_json::Value>(&bytes))
+            .is_ok_and(|info| {
+                info["rustc_fingerprint"].is_u64()
+                    && info["outputs"].is_object()
+                    && info["successes"].is_object()
+            })
+            .then_some("rustc_info"),
+        _ => return Ok(None),
+    };
+    f.rewind()?;
+    Ok(rule)
+}
+
+// Match one target component, not an arbitrary intermediate directory. This is
+// a conservative shape check, not a dependency on the host's installed rustc.
+fn cargo_target(name: &str) -> bool {
+    use std::sync::LazyLock;
+    static TARGET: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^(?:(?:x86_64h?|i[356]86|aarch64(?:_be|v8r)?|arm(?:64_32|64ec?|eb)?|",
+            r"(?:arm|armeb|thumb)v[0-9][a-z0-9.]*|riscv(?:32|64)[a-z0-9]*|wasm(?:32|64)|",
+            r"powerpc(?:64(?:le)?)?|s390x|loongarch(?:32|64)|mips(?:64)?(?:el)?|sparc(?:64|v9)?|",
+            r"amdgcn|bpfel|bpfeb|csky|hexagon|m68k|mipsisa(?:32|64)r6(?:el)?|msp430|nvptx64|xtensa)",
+            r"-(?:amd|apple|esp|esp32(?:s[23])?|fortanix|ibm|kmc|linux|lynx|mti|nintendo|none|",
+            r"nuttx|nvidia|openwrt|pc|risc0|rtems|sony|sun|unikraft|unknown|uwp|vex|wali|win7|wrs)",
+            r"(?:-[a-z0-9_]+){1,2}|wasm32-wasip[123]|wasm32v1-none|avr-none)$"
+        ))
+        .expect("valid target pattern")
+    });
+    TARGET.is_match(name)
+}
+
+fn cargo_unit(name: &str) -> bool {
+    name.rsplit_once('-').is_some_and(|(prefix, hash)| {
+        !prefix.is_empty() && hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+    })
+}
+
+// No extension is not enough evidence: README and a Unix executable can sit
+// side by side. Probe only at binary output depths, then rewind for hashing.
+fn native_binary(f: &mut fs::File) -> Result<bool> {
+    use std::io::Read;
+    let mut magic = [0; 4];
+    let matched = f.read_exact(&mut magic).is_ok()
+        && matches!(
+            u32::from_be_bytes(magic),
+            0x7f454c46 | 0xfeedface | 0xcefaedfe | 0xfeedfacf | 0xcffaedfe // ELF or Mach-O
+        );
+    f.rewind()?;
+    Ok(matched)
+}
+
+fn cargo_output_rule(
+    path: &str,
+    roots: &BTreeMap<String, &'static str>,
+    f: &mut fs::File,
+) -> Result<Option<&'static str>> {
+    // Only the nearest validated root can supply provenance. Never restart
+    // matching below an unrecognized component or scan unrelated roots.
+    let Some((rule, output)) = path
+        .match_indices('/')
+        .rev()
+        .find_map(|(i, _)| roots.get(&path[..i]).map(|&rule| (rule, &path[i + 1..])))
+    else {
+        return Ok(None);
+    };
+    let parts: Vec<_> = output.split('/').collect();
+    let Some((&file, dirs)) = parts.split_last() else {
+        return Ok(None);
+    };
+    let dirs = match dirs {
+        [target, rest @ ..] if cargo_target(target) => rest,
+        other => other,
+    };
+    let ext = file.rsplit_once('.').map_or("", |(_, ext)| ext);
+    let compiled = [
+        "rlib", "rmeta", "exe", "pdb", "dll", "dylib", "so", "d", "wasm", "o", "obj", "a", "lib",
+        "exp",
+    ]
+    .contains(&ext);
+    let generated = match dirs {
+        ["doc", ..] => matches!(ext, "html" | "js" | "css" | "svg" | "woff2" | "png" | "ico"),
+        ["package"] => ext == "crate",
+        ["tmp", ..] => matches!(ext, "tmp" | "bin") || compiled,
+        ["debug" | "release", sub @ ..] => match sub {
+            [] | ["deps" | "examples"] => {
+                let locks = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
+                compiled
+                    || (sub.is_empty() && locks.contains(&file))
+                    || (!file.contains('.') && native_binary(f)?)
+            }
+            [".fingerprint", unit] if cargo_unit(unit) => {
+                let kinds = [
+                    "lib", "bin", "test", "bench", "example", "dep", "build", "run", "output",
+                    "doc",
+                ];
+                let stem = file.strip_suffix(".json").unwrap_or(file);
+                file == "invoked.timestamp"
+                    || stem.split_once('-').is_some_and(|(kind, name)| {
+                        kinds.contains(&kind) && !name.is_empty() && !name.contains('.')
+                    })
+            }
+            ["build", unit] if cargo_unit(unit) => {
+                compiled
+                    || ["output", "root-output", "stderr", "invoked.timestamp"].contains(&file)
+                    || (!file.contains('.') && native_binary(f)?)
+            }
+            ["build", unit, "out", ..] if cargo_unit(unit) => {
+                compiled || matches!(ext, "rs" | "bin")
+            }
+            ["incremental", ..] => matches!(ext, "o" | "obj" | "bin" | "lock" | "bc"),
+            _ => false,
+        },
+        _ => false,
+    };
+    Ok(generated.then_some(rule))
+}
+
+fn filter(path: &str, profiles: &[Ecosystem]) -> &'static str {
+    let universal = path.split('/').any(|s| {
+        ["node_modules", "__pycache__", ".git", ".venv"]
+            .iter()
+            .any(|g| s.eq_ignore_ascii_case(g))
     });
     if universal || profile_generated(path, profiles) {
         "generated"
@@ -122,7 +240,8 @@ fn profile_generated(path: &str, profiles: &[Ecosystem]) -> bool {
     let parts = path.split('/').collect::<Vec<_>>();
     let name = parts.last().copied().unwrap_or_default().to_ascii_lowercase();
     profiles.iter().any(|profile| match profile {
-        Ecosystem::Rust | Ecosystem::Go => false,
+        Ecosystem::Rust => false, // Requires marker_rule; no path-only exclusions.
+        Ecosystem::Go => false,   // No reliable workspace-local signature established.
         Ecosystem::C | Ecosystem::Cpp => {
             parts.iter().any(|s| {
                 s.eq_ignore_ascii_case("CMakeFiles")
@@ -211,7 +330,10 @@ pub fn inspect_with_policy(
     let mut selected_log_bytes = 0u64;
     let mut dirs = vec![root.to_owned()];
     let mut trees = BTreeMap::new();
-    let mut generated = BTreeSet::new();
+    // Every directory's files are processed before any of its subdirectories.
+    // A marker therefore applies to outputs regardless of child listing order.
+    let rust = profiles.contains(&Ecosystem::Rust);
+    let mut cargo_roots = BTreeMap::new();
     while let Some(dir) = dirs.pop() {
         let children = match sorted(&dir) {
             Ok(list) => list,
@@ -225,18 +347,6 @@ pub fn inspect_with_policy(
                 continue;
             }
         };
-        if dir != root {
-            let rel_dir = relative(root, &dir)?;
-            if children.iter().any(|p| {
-                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                    n.eq_ignore_ascii_case("CACHEDIR.TAG")
-                        || n.eq_ignore_ascii_case(".fingerprint")
-                        || n.eq_ignore_ascii_case("fingerprint")
-                })
-            }) {
-                generated.insert(rel_dir);
-            }
-        }
         for p in children {
             seen += 1;
             ensure!(seen <= MAX_ENTRIES, "inventory entry limit exceeded");
@@ -266,7 +376,7 @@ pub fn inspect_with_policy(
                 if let Ok(t) = git::tree(&p, "HEAD") {
                     row.state = "LOCAL_COMMIT_ONLY";
                     row.commit = Some(t.commit.clone());
-                    if repo == "." || filter(&repo, &generated, profiles) == "candidate" {
+                    if repo == "." || filter(&repo, profiles) == "candidate" {
                         trees.insert(repo, t);
                     }
                 }
@@ -280,13 +390,30 @@ pub fn inspect_with_policy(
                 inventory.issues.insert(rel, "NOT_A_REGULAR_FILE");
                 continue;
             }
-            let kind = filter(&rel, &generated, profiles);
-            let measured = open_source(root, &rel).and_then(|f| Ok((files::extent(&f)?, f)));
+            let mut generated_by = None;
+            let measured = open_source(root, &rel).and_then(|mut f| {
+                let allocation = files::extent(&f)?;
+                if let Some((parent, name)) = rel.rsplit_once('/')
+                    && let Some(rule) = marker_rule(name, &mut f, rust)?
+                {
+                    cargo_roots.insert(parent.to_owned(), rule);
+                    generated_by = Some(rule);
+                } else {
+                    generated_by = cargo_output_rule(&rel, &cargo_roots, &mut f)?;
+                }
+                Ok((allocation, f))
+            });
+            let kind = if generated_by.is_some() {
+                "generated"
+            } else {
+                filter(&rel, profiles)
+            };
             let mut e = Entry {
                 path: rel,
                 logical_bytes: m.len(),
                 allocated_bytes: None,
                 filter: kind,
+                generated_by,
                 sha256: None,
                 duplicate_of: None,
                 git: None,

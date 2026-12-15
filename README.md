@@ -2,6 +2,8 @@
 
 `evidence-distill` turns explicit, completed workspaces into reviewable retirement recommendations. It inventories and measures originals in place, extracts only selected knowledge, and writes new artifacts exclusively under a separate output root. **It never edits, moves, or deletes a source.** It is not a backup tool, garbage collector, or authorization to retire anything.
 
+> **Safety notice:** do not prune or garbage-collect preservation mirrors created with `v0.1.0` or earlier `main`, and do not run destructive retirement with those versions. See [SAFETY-NOTICE.md](SAFETY-NOTICE.md) for affected behavior and mitigation.
+
 ## Install
 
 Prerequisites: stable Rust 1.89 or newer with Cargo, and Git on `PATH` for local recoverability checks. On Windows, provide the MSVC Rust toolchain and its linker prerequisites. Windows/MSVC is the validation target. There is no implicit global configuration or state: every command takes its inputs as arguments, and `batch`, `regression --live`, and `retirement-check` read an explicit JSON configuration file that you pass in. Offline commands never use the network.

@@ -1,5 +1,6 @@
 # SHA256SUMS pins the checked-out CRLF fixture bytes.
 /fixtures/SHA256SUMS text eol=lf
 /fixtures/*.json text eol=crlf
+/fixtures/evidence/** text eol=lf
 /Cargo.lock text eol=lf
 *.sh text eol=lf

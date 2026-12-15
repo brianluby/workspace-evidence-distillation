@@ -88,12 +88,32 @@ fn run(args: &[String]) -> Result<u8> {
         [cmd, _, _, _, _, rest @ ..] if cmd == "retirement-check" && rest.len() < 2 => {
             bail!("REVIEW_REQUIRED: dependency review evidence is required (file and SHA-256)")
         }
+        [cmd, mode, manifest, manifest_pin, rest @ ..]
+            if cmd == "recover"
+                && matches!(
+                    mode.as_str(),
+                    "manifest-list" | "manifest-verify" | "manifest-restore"
+                ) =>
+        {
+            print_json(&batch::recover_from_manifest(
+                Path::new(manifest),
+                manifest_pin,
+                mode,
+                rest,
+            )?)?;
+            Ok(0)
+        }
         [cmd, mode, output, id, pin, rest @ ..] if cmd == "recover" => {
             print_json(&batch::recover(Path::new(output), id, pin, mode, rest)?)?;
             Ok(0)
         }
         [cmd, mode] if cmd == "regression" && mode == "--offline" => {
             let (result, code) = regression::offline()?;
+            print_json(&result)?;
+            Ok(code)
+        }
+        [cmd, mode, dir] if cmd == "regression" && mode == "--corpus" => {
+            let (result, code) = regression::corpus(Path::new(dir))?;
             print_json(&result)?;
             Ok(code)
         }
@@ -208,7 +228,7 @@ fn run(args: &[String]) -> Result<u8> {
     }
 }
 
-const USAGE: &str = "usage: evidence-distill (identity|inventory) WORKSPACE\n       evidence-distill inventory [--profile ECOSYSTEM]... WORKSPACE\n       evidence-distill batch (--offline|--live) CONFIG OUTPUT WORKSPACE...\n       evidence-distill retirement-check CONFIG OUTPUT WORKSPACE RECEIPT_SHA256 DEPENDENCY_REVIEW.json DEPENDENCY_REVIEW_SHA256\n       evidence-distill recover list OUTPUT WORKSPACE_ID RECEIPT_SHA256\n       evidence-distill recover verify OUTPUT WORKSPACE_ID RECEIPT_SHA256 SHA256\n       evidence-distill recover restore OUTPUT WORKSPACE_ID RECEIPT_SHA256 SHA256 DESTINATION_FILE\n       evidence-distill regression --offline\n       evidence-distill regression --predictions PREDICTIONS.json\n       evidence-distill regression --live CONFIG OUTPUT\n       evidence-distill unit-check [--manifest FILE] [--probe-external] [--receipt REF_ID=FILE]... [--as-of RFC3339Z] WORKSPACE   (--profile ECOSYSTEM deferred; unsupported in this increment)\n       evidence-distill unit-manifest --spec SPEC.json [--bind-root] WORKSPACE";
+const USAGE: &str = "usage: evidence-distill (identity|inventory) WORKSPACE\n       evidence-distill inventory [--profile ECOSYSTEM]... WORKSPACE\n       evidence-distill batch (--offline|--live) CONFIG OUTPUT WORKSPACE...\n       evidence-distill retirement-check CONFIG OUTPUT WORKSPACE RECEIPT_SHA256 DEPENDENCY_REVIEW.json DEPENDENCY_REVIEW_SHA256\n       evidence-distill recover list OUTPUT WORKSPACE_ID RECEIPT_SHA256\n       evidence-distill recover verify OUTPUT WORKSPACE_ID RECEIPT_SHA256 SHA256\n       evidence-distill recover restore OUTPUT WORKSPACE_ID RECEIPT_SHA256 SHA256 DESTINATION_FILE\n       evidence-distill recover manifest-list MANIFEST.json MANIFEST_SHA256\n       evidence-distill recover manifest-verify MANIFEST.json MANIFEST_SHA256 SHA256\n       evidence-distill recover manifest-restore MANIFEST.json MANIFEST_SHA256 SHA256 DESTINATION_FILE\n       evidence-distill regression --offline\n       evidence-distill regression --corpus DIR\n       evidence-distill regression --predictions PREDICTIONS.json\n       evidence-distill regression --live CONFIG OUTPUT\n       evidence-distill unit-check [--manifest FILE] [--probe-external] [--receipt REF_ID=FILE]... [--as-of RFC3339Z] WORKSPACE   (--profile ECOSYSTEM deferred; unsupported in this increment)\n       evidence-distill unit-manifest --spec SPEC.json [--bind-root] WORKSPACE";
 
 fn main() -> ExitCode {
     match run(&std::env::args().skip(1).collect::<Vec<_>>()) {

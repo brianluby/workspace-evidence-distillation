@@ -5,18 +5,23 @@ use serde::Serialize;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read, Write},
     path::Path,
     process::{Command, Stdio},
 };
 
-#[derive(Debug, Serialize)]
+const MAX_MIRROR_OBJECTS: usize = 2_000_000;
+const MAX_REV_LIST_LINE: usize = 8 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Commit {
     pub repo: String,
     pub commit: Option<String>,
     pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gitdir: Option<String>,
 }
 
 pub struct Tree {
@@ -59,11 +64,7 @@ fn git_directory_argument(directory: &Path) -> Result<&Path> {
     Ok(directory)
 }
 
-fn capture<T>(
-    directory: &Path,
-    args: &[&str],
-    read: impl FnOnce(&mut dyn Read) -> Result<T>,
-) -> Result<T> {
+fn command(directory: &Path, args: &[&str]) -> Result<Command> {
     let mut cmd = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name
@@ -75,8 +76,7 @@ fn capture<T>(
         }
     }
     let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
-    let mut child = cmd
-        .env("GIT_CONFIG_GLOBAL", null)
+    cmd.env("GIT_CONFIG_GLOBAL", null)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
@@ -86,7 +86,16 @@ fn capture<T>(
         .arg(git_directory_argument(directory)?)
         .args(args)
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    Ok(cmd)
+}
+
+fn capture<T>(
+    directory: &Path,
+    args: &[&str],
+    read: impl FnOnce(&mut dyn Read) -> Result<T>,
+) -> Result<T> {
+    let mut child = command(directory, args)?
         .stdout(Stdio::piped())
         .spawn()
         .context("local Git unavailable")?;
@@ -98,6 +107,107 @@ fn capture<T>(
     let value = result?;
     ensure!(status.success(), "local Git object query failed");
     Ok(value)
+}
+
+pub fn object_exists(directory: &Path, object: &str) -> Result<bool> {
+    ensure!(oid(object), "invalid Git object id");
+    let status = command(directory, &["cat-file", "-e", object])?
+        .stdout(Stdio::null())
+        .status()
+        .context("local Git unavailable")?;
+    Ok(status.success())
+}
+
+pub fn reachable_from_refs(
+    directory: &Path,
+    query: &BTreeSet<String>,
+) -> Result<BTreeSet<String>> {
+    let directory = files::directory(directory)?;
+    standalone(&directory)?;
+    for id in query {
+        ensure!(oid(id), "invalid Git object id");
+    }
+    let mut found = BTreeSet::new();
+    let result = capture(
+        &directory,
+        &["rev-list", "--objects", "--glob=refs/*"],
+        |r| {
+            let mut buf = [0u8; 64 * 1024];
+            let mut line = Vec::new();
+            let mut count = 0usize;
+            let mut process_line = |raw: &[u8], count: &mut usize| -> Result<()> {
+                if raw.is_empty() {
+                    return Ok(());
+                }
+                *count += 1;
+                ensure!(
+                    *count <= MAX_MIRROR_OBJECTS,
+                    "MIRROR_NOT_TRAVERSABLE: Git mirror object traversal limit exceeded"
+                );
+                let token_end = raw
+                    .iter()
+                    .position(|&b| b == b' ' || b == b'\t' || b == b'\r')
+                    .unwrap_or(raw.len());
+                if let Ok(token) = std::str::from_utf8(&raw[..token_end])
+                    && oid(token)
+                    && query.contains(token)
+                {
+                    found.insert(token.to_owned());
+                }
+                Ok(())
+            };
+            loop {
+                let n = r.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                for &b in &buf[..n] {
+                    if b == b'\n' {
+                        process_line(&line, &mut count)?;
+                        line.clear();
+                    } else {
+                        ensure!(
+                            line.len() < MAX_REV_LIST_LINE,
+                            "MIRROR_NOT_TRAVERSABLE: Git mirror traversal output line too long"
+                        );
+                        line.push(b);
+                    }
+                }
+            }
+            if !line.is_empty() {
+                process_line(&line, &mut count)?;
+            }
+            Ok(())
+        },
+    );
+    match result {
+        Ok(()) => Ok(found),
+        Err(err) => {
+            if err.to_string().contains("MIRROR_NOT_TRAVERSABLE") {
+                Err(err)
+            } else {
+                anyhow::bail!("MIRROR_NOT_TRAVERSABLE: Git mirror ref graph failed traversal")
+            }
+        }
+    }
+}
+
+pub fn verify_mirror_reachability(directory: &Path, required: &BTreeSet<String>) -> Result<()> {
+    let directory = files::directory(directory)?;
+    let found = reachable_from_refs(&directory, required)?;
+    let missing: Vec<&String> = required.difference(&found).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    for id in &missing {
+        if !object_exists(&directory, id)? {
+            anyhow::bail!("PRESERVED_OBJECT_MISSING: Git object {id} is missing from mirror");
+        }
+    }
+    anyhow::bail!(
+        "UNREACHABLE_PRESERVED_OBJECT: Git object {} is not reachable from any ref in mirror",
+        missing[0]
+    );
 }
 
 pub fn tree(directory: &Path, rev: &str) -> Result<Tree> {

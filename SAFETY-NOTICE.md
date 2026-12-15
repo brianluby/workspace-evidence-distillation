@@ -1,7 +1,8 @@
-# Safety notice: preservation durability (affected: v0.1.0 and main before v0.1.1)
+# Safety notice: preservation durability (fixed in v0.1.1)
 
-**Do not run destructive retirement or repository pruning (`git gc`, `git prune`, `git repack`) on
-preservation mirrors created with an affected version until v0.1.1 is installed.**
+**Status: fixed in `v0.1.1`.** Affected: `v0.1.0` and `main` before `v0.1.1`. Upgrade before
+running retirement again. If you have mirrors created with an affected version, read the mitigation
+section below before any repository maintenance.
 
 ## Affected versions
 

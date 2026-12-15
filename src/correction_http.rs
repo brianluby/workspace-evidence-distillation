@@ -463,6 +463,24 @@ fn failed_live_regression_replay_cannot_promote_pass_bit() {
     assert_eq!(crate::regression::live(&config, &good).unwrap().1, 0);
     let receipt = fail.join("REGRESSION.json");
     let mut row: Value = files::read_json(&receipt).unwrap();
+    assert_eq!(before["redundant"]["cases"], 28);
+    assert_eq!(match_result["redundant"]["precision"], 1.0);
+    assert_eq!(row, before);
+    let mut changed = row.clone();
+    changed["redundant"]["false_positives"] = 99.into();
+    fs::write(&receipt, files::encoded(&changed).unwrap()).unwrap();
+    assert!(crate::regression::live(&config, &fail).is_err());
+    // Prior runs have exactly the old fields and the same classification binding.
+    for key in ["redundant", "inventory", "unique_evidence"] {
+        row.as_object_mut().unwrap().remove(key).unwrap();
+    }
+    let historical = files::encoded(&row).unwrap();
+    fs::write(&receipt, &historical).unwrap();
+    assert_eq!(
+        crate::regression::live(&config, &fail).unwrap(),
+        (before, 1)
+    );
+    assert_eq!(fs::read(&receipt).unwrap(), historical);
     row["pass"] = true.into();
     fs::write(&receipt, files::encoded(&row).unwrap()).unwrap();
     let actual = crate::regression::live(&config, &fail);

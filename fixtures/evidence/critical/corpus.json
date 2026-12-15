@@ -1,0 +1,23 @@
+{
+  "schema": "evidence-corpus/1",
+  "cases": {
+    "alpha.md": {"decision":"REDUNDANT", "sha256":"b14744c0b0b4575597c8c8b695a586839208f5f78b236cb6a62425dfab9b2445", "copies":["repeat/alpha.md"], "expected_ref":"decision.md"},
+    "input.txt": {"decision":"REDUNDANT", "sha256":"2ed20fbeb898eceb042d729f89a1bc54e14ade22481d9421c49952e21887802e", "copies":["repeat/input.txt"], "expected_ref":"run.txt"},
+    "handoff.md": {"decision":"UNKNOWN", "sha256":"e71880010b5565b3f08b6438f2d2a75b2e2053d0695b122a09b8f68a898bb3fb"},
+    "target/debug/deps/decision.md": {"decision":"RETAIN", "sha256":"2a1b323c76bc022f49a8d95095f457f3a7affea9bbbc9403d06521317cfd12e4"},
+    "target/debug/deps/revision.md": {"decision":"RETAIN", "sha256":"0c4cd03c2d3450e1467fc0f660171510b224d833def8f08c7b7b1868d2d02a7b"},
+    "validation.log": {"decision":"RETAIN", "sha256":"01d4f76319f192d589aa7bc27bf7f5859f47217b2e929e0940bd0b006bab7193"}
+  },
+  "references": {
+    "decision.md": "b14744c0b0b4575597c8c8b695a586839208f5f78b236cb6a62425dfab9b2445",
+    "run.txt": "2ed20fbeb898eceb042d729f89a1bc54e14ade22481d9421c49952e21887802e"
+  },
+  "policy": {
+    "alpha.md": {"kind":"vault", "reference":"decision.md"},
+    "input.txt": {"kind":"vault", "reference":"run.txt"},
+    "handoff.md": {"kind":"archive", "adjudicate":false},
+    "target/debug/deps/decision.md": {"kind":"archive", "adjudicate":true},
+    "target/debug/deps/revision.md": {"kind":"archive", "adjudicate":true},
+    "validation.log": {"kind":"archive", "adjudicate":true}
+  }
+}

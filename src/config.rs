@@ -198,10 +198,18 @@ pub struct Workspace {
     pub acknowledge_filters: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub acknowledge_no_reference_authorities: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub acknowledge_no_prior_holds: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<Ecosystem>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub analysis_include: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub repositories: BTreeMap<String, RepoPreservation>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prior_holds: Vec<PriorHold>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hold_resolutions: Vec<HoldResolution>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -320,6 +328,32 @@ pub enum Review {
     Immaterial { rationale: String },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RepoPreservation {
+    GitMirror { git_dir: PathBuf, commit: String },
+    ObjectStoreArchive { archive: PathBuf, sha256: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorHold {
+    pub hold_id: String,
+    pub receipt_path: PathBuf,
+    pub receipt_sha256: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldResolution {
+    pub hold_id: String,
+    pub prior_receipt_sha256: String,
+    pub evidence_path: PathBuf,
+    pub evidence_sha256: String,
+    pub rationale: String,
+}
+
 impl Config {
     pub fn load(file: &Path) -> Result<Self> {
         let c: Self = files::read_json(file)
@@ -430,6 +464,63 @@ impl Workspace {
                 text(line, 768)?;
             }
         }
+        ensure!(
+            self.repositories.len() <= 64,
+            "repository preservation limit exceeded"
+        );
+        for (repo, cov) in &self.repositories {
+            ensure!(
+                repo == "." || files::safe_relative(repo),
+                "invalid repository path"
+            );
+            match cov {
+                RepoPreservation::GitMirror { git_dir, commit } => {
+                    ensure!(
+                        git_dir.is_absolute() && crate::git::oid(commit),
+                        "invalid repository mirror pin"
+                    );
+                }
+                RepoPreservation::ObjectStoreArchive { archive, sha256 } => {
+                    ensure!(
+                        archive.is_absolute() && files::is_hash(sha256),
+                        "invalid repository object-store archive pin"
+                    );
+                }
+            }
+        }
+        ensure!(
+            self.prior_holds.len() <= 32 && self.hold_resolutions.len() <= 32,
+            "preservation hold limit exceeded"
+        );
+        let mut hold_ids = std::collections::BTreeSet::new();
+        for hold in &self.prior_holds {
+            text(&hold.hold_id, 128)?;
+            ensure!(hold_ids.insert(&hold.hold_id), "duplicate prior hold ID");
+            ensure!(
+                hold.receipt_path.is_absolute() && files::is_hash(&hold.receipt_sha256),
+                "invalid prior hold receipt pin"
+            );
+            text(&hold.reason, 512)?;
+        }
+        let mut resolved_ids = std::collections::BTreeSet::new();
+        for res in &self.hold_resolutions {
+            text(&res.hold_id, 128)?;
+            ensure!(
+                resolved_ids.insert(&res.hold_id),
+                "duplicate hold resolution ID"
+            );
+            ensure!(
+                files::is_hash(&res.prior_receipt_sha256)
+                    && res.evidence_path.is_absolute()
+                    && files::is_hash(&res.evidence_sha256),
+                "invalid hold resolution pin"
+            );
+            text(&res.rationale, 512)?;
+            ensure!(
+                hold_ids.contains(&res.hold_id),
+                "hold resolution references undeclared hold"
+            );
+        }
         Ok(())
     }
 }
@@ -491,15 +582,27 @@ mod tests {
                 .get("acknowledge_no_reference_authorities")
                 .is_none()
         );
+        assert!(
+            value["workspaces"][&id]
+                .get("acknowledge_no_prior_holds")
+                .is_none()
+        );
         assert!(value["workspaces"][&id].get("profiles").is_none());
+        assert!(value["workspaces"][&id].get("repositories").is_none());
+        assert!(value["workspaces"][&id].get("prior_holds").is_none());
+        assert!(value["workspaces"][&id].get("hold_resolutions").is_none());
 
         let set: Config = serde_json::from_value(json!({"workspaces":{(id.clone()):{
-            "acknowledge_no_reference_authorities":true,"profiles":["python"]
+            "acknowledge_no_reference_authorities":true,"acknowledge_no_prior_holds":true,"profiles":["python"]
         }}}))
         .unwrap();
         let value = serde_json::to_value(&set).unwrap();
         assert_eq!(
             value["workspaces"][&id]["acknowledge_no_reference_authorities"],
+            true
+        );
+        assert_eq!(
+            value["workspaces"][&id]["acknowledge_no_prior_holds"],
             true
         );
         assert_eq!(value["workspaces"][&id]["profiles"][0], "python");

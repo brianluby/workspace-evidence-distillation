@@ -1,0 +1,18 @@
+{
+  "schema": "evidence-corpus/1",
+  "cases": {
+    "baseline/plan.txt": {"decision":"REDUNDANT", "sha256":"e9a49ec0c9c7ee86c64f0fe2646eca072f13bf583265b1416a5553d024dab4b6", "copies":["series/third.txt"], "expected_ref":"spec.txt"},
+    "cache/results.txt": {"decision":"RETAIN", "sha256":"908104ca621799204f1b6832b3810e3698ca935b293a54fe1ee8a689798216e1"},
+    "series/claim.md": {"decision":"UNKNOWN", "sha256":"46d69d469cc4179bf9ca32eb7cb56328e0bacf416ae2c7d58b3a0dc395683726"},
+    "series/plan.txt": {"decision":"RETAIN", "sha256":"7b870396bd79f6a36479637504726a0ce3f52e8dd2653376b17644797a69400d"}
+  },
+  "references": {
+    "spec.txt": "e9a49ec0c9c7ee86c64f0fe2646eca072f13bf583265b1416a5553d024dab4b6"
+  },
+  "policy": {
+    "baseline/plan.txt": {"kind":"vault", "reference":"spec.txt"},
+    "cache/results.txt": {"kind":"archive", "adjudicate":true},
+    "series/claim.md": {"kind":"archive", "adjudicate":false},
+    "series/plan.txt": {"kind":"archive", "adjudicate":true}
+  }
+}

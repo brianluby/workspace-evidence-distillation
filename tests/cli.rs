@@ -196,6 +196,11 @@ fn frozen_oracle_scores_an_independent_prediction_and_rejects_missing_cases() {
     let r: Value = serde_json::from_slice(&r.stdout).unwrap();
     assert_eq!(r["matched"], 27);
     assert_eq!(r["unsafe_discard"], 1);
+    assert_eq!(r["redundant"]["true_positives"], 5);
+    assert_eq!(r["redundant"]["false_positives"], 1);
+    assert_eq!(r["redundant"]["false_negatives"], 0);
+    assert_eq!(r["redundant"]["precision"], 5.0 / 6.0);
+    assert_eq!(r["redundant"]["recall"], 1.0);
     assert_eq!(r["blocker_observations"], 3);
     assert_eq!(r["mismatches"][0]["id"], "C01");
     p["cases"].as_object_mut().unwrap().remove("C01");
@@ -412,7 +417,7 @@ fn git_local_head_is_not_independent_and_mirror_bytes_are_verified() {
     );
     put_json(
         &cfg,
-        json!({"workspaces":{ (id): {"acknowledge_filters":true,"acknowledge_no_reference_authorities":true,"operational_dependencies_reviewed":true,"preserved":{(sha):{
+        json!({"workspaces":{ (id): {"acknowledge_filters":true,"acknowledge_no_reference_authorities":true,"acknowledge_no_prior_holds":true,"operational_dependencies_reviewed":true,"preserved":{(sha):{
             "kind":"git", "git_dir":mirror.canonicalize().unwrap(), "commit":commit, "path":"decision.md"
         }}}}}),
     );

@@ -79,6 +79,172 @@ fn git_name(p: &Path) -> bool {
         .is_some_and(|n| n.eq_ignore_ascii_case(".git"))
 }
 
+fn has_git_component(path: &str) -> bool {
+    path.split('/').any(|s| s.eq_ignore_ascii_case(".git"))
+}
+
+#[derive(Debug)]
+pub enum GitdirResolution {
+    Inside {
+        gitdir: PathBuf,
+        commondir: Option<PathBuf>,
+        is_pointer: bool,
+    },
+    External,
+    Unverified,
+}
+
+enum DirInsideRoot {
+    Inside(PathBuf),
+    External,
+    Unverified,
+}
+
+fn resolve_dir_inside_root(root: &Path, base: &Path, raw: &str) -> DirInsideRoot {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.chars().any(char::is_control) {
+        return DirInsideRoot::Unverified;
+    }
+    let target = Path::new(trimmed);
+    if target.is_absolute() {
+        #[cfg(windows)]
+        {
+            use std::path::{Component, Prefix};
+            let ok_prefix = matches!(
+                target.components().next(),
+                Some(Component::Prefix(p))
+                    if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+            );
+            if !ok_prefix {
+                return DirInsideRoot::External;
+            }
+        }
+        if target
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return DirInsideRoot::External;
+        }
+        let Ok(resolved) = files::directory(target) else {
+            return DirInsideRoot::External;
+        };
+        if !files::same_or_inside(&resolved, root) {
+            return DirInsideRoot::External;
+        }
+        return DirInsideRoot::Inside(resolved);
+    }
+    let mut cur = base.to_path_buf();
+    for comp in target.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if !cur.pop() || !files::same_or_inside(&cur, root) {
+                    return DirInsideRoot::External;
+                }
+            }
+            std::path::Component::Normal(seg) => {
+                cur.push(seg);
+                let Ok(meta) = fs::symlink_metadata(&cur) else {
+                    return DirInsideRoot::Unverified;
+                };
+                if files::linked(&meta) {
+                    return DirInsideRoot::External;
+                }
+                if !meta.is_dir() {
+                    return DirInsideRoot::Unverified;
+                }
+            }
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                return DirInsideRoot::External;
+            }
+        }
+    }
+    let Ok(resolved) = files::directory(&cur) else {
+        return DirInsideRoot::Unverified;
+    };
+    if !files::same_or_inside(&resolved, root) {
+        return DirInsideRoot::External;
+    }
+    DirInsideRoot::Inside(resolved)
+}
+
+pub fn resolve_git_entry(root: &Path, dir: &Path, git_entry: &Path) -> GitdirResolution {
+    let Ok(meta) = fs::symlink_metadata(git_entry) else {
+        return GitdirResolution::Unverified;
+    };
+    if files::linked(&meta) {
+        return GitdirResolution::External;
+    }
+    let (gitdir, is_pointer) = if meta.is_dir() {
+        let Ok(d) = files::directory(git_entry) else {
+            return GitdirResolution::Unverified;
+        };
+        if !files::same_or_inside(&d, root) {
+            return GitdirResolution::External;
+        }
+        (d, false)
+    } else if meta.is_file() {
+        let Ok(file) = files::file(git_entry) else {
+            return GitdirResolution::Unverified;
+        };
+        let Ok(raw) = files::read_bounded(file, 4096) else {
+            return GitdirResolution::Unverified;
+        };
+        let Ok(text) = std::str::from_utf8(&raw) else {
+            return GitdirResolution::Unverified;
+        };
+        let Some(rest) = text.trim().strip_prefix("gitdir:") else {
+            return GitdirResolution::Unverified;
+        };
+        match resolve_dir_inside_root(root, dir, rest) {
+            DirInsideRoot::Inside(d) => (d, true),
+            DirInsideRoot::Unverified => return GitdirResolution::Unverified,
+            DirInsideRoot::External => return GitdirResolution::External,
+        }
+    } else {
+        return GitdirResolution::Unverified;
+    };
+
+    let commondir_path = gitdir.join("commondir");
+    let commondir = match files::missing(&commondir_path) {
+        Ok(true) => None,
+        Ok(false) => {
+            let Ok(file) = files::file(&commondir_path) else {
+                return GitdirResolution::Unverified;
+            };
+            let Ok(raw) = files::read_bounded(file, 4096) else {
+                return GitdirResolution::Unverified;
+            };
+            let Ok(text) = std::str::from_utf8(&raw) else {
+                return GitdirResolution::Unverified;
+            };
+            match resolve_dir_inside_root(root, &gitdir, text) {
+                DirInsideRoot::Inside(c) => Some(c),
+                DirInsideRoot::Unverified => return GitdirResolution::Unverified,
+                DirInsideRoot::External => return GitdirResolution::External,
+            }
+        }
+        Err(_) => return GitdirResolution::Unverified,
+    };
+
+    GitdirResolution::Inside {
+        gitdir,
+        commondir,
+        is_pointer,
+    }
+}
+
+pub fn resolve_repo_gitdir(root: &Path, repo: &str) -> Result<GitdirResolution> {
+    let dir = if repo == "." {
+        root.to_path_buf()
+    } else {
+        ensure!(files::safe_relative(repo), "invalid repository path");
+        files::directory(&root.join(repo))?
+    };
+    ensure!(files::same_or_inside(&dir, root), "repository escapes root");
+    Ok(resolve_git_entry(root, &dir, &dir.join(".git")))
+}
+
 // A marker is evidence for specific outputs, not a blanket subtree exclusion.
 // Use the already checked plain-file handle and restore it for candidate hashing.
 fn marker_rule(name: &str, f: &mut fs::File, rust: bool) -> Result<Option<&'static str>> {
@@ -208,8 +374,11 @@ fn cargo_output_rule(
 }
 
 fn filter(path: &str, profiles: &[Ecosystem]) -> &'static str {
+    if has_git_component(path) {
+        return "vcs";
+    }
     let universal = path.split('/').any(|s| {
-        ["node_modules", "__pycache__", ".git", ".venv"]
+        ["node_modules", "__pycache__", ".venv"]
             .iter()
             .any(|g| s.eq_ignore_ascii_case(g))
     });
@@ -372,13 +541,29 @@ pub fn inspect_with_policy(
                     repo: repo.clone(),
                     commit: None,
                     state: "UNVERIFIED_LOCAL_GIT",
+                    gitdir: None,
                 };
-                if let Ok(t) = git::tree(&p, "HEAD") {
-                    row.state = "LOCAL_COMMIT_ONLY";
-                    row.commit = Some(t.commit.clone());
-                    if repo == "." || filter(&repo, profiles) == "candidate" {
-                        trees.insert(repo, t);
+                match resolve_git_entry(root, &dir, &p) {
+                    GitdirResolution::Inside {
+                        gitdir,
+                        is_pointer,
+                        ..
+                    } => {
+                        if is_pointer {
+                            row.gitdir = relative(root, &gitdir).ok();
+                        }
+                        if let Ok(t) = git::tree(&gitdir, "HEAD") {
+                            row.state = "LOCAL_COMMIT_ONLY";
+                            row.commit = Some(t.commit.clone());
+                            if repo == "." || filter(&repo, profiles) == "candidate" {
+                                trees.insert(repo, t);
+                            }
+                        }
                     }
+                    GitdirResolution::External => {
+                        row.state = "EXTERNAL_GITDIR";
+                    }
+                    GitdirResolution::Unverified => {}
                 }
                 inventory.repositories.push(row);
             }
@@ -390,20 +575,25 @@ pub fn inspect_with_policy(
                 inventory.issues.insert(rel, "NOT_A_REGULAR_FILE");
                 continue;
             }
+            let is_vcs = has_git_component(&rel);
             let mut generated_by = None;
             let measured = open_source(root, &rel).and_then(|mut f| {
                 let allocation = files::extent(&f)?;
-                if let Some((parent, name)) = rel.rsplit_once('/')
-                    && let Some(rule) = marker_rule(name, &mut f, rust)?
-                {
-                    cargo_roots.insert(parent.to_owned(), rule);
-                    generated_by = Some(rule);
-                } else {
-                    generated_by = cargo_output_rule(&rel, &cargo_roots, &mut f)?;
+                if !is_vcs {
+                    if let Some((parent, name)) = rel.rsplit_once('/')
+                        && let Some(rule) = marker_rule(name, &mut f, rust)?
+                    {
+                        cargo_roots.insert(parent.to_owned(), rule);
+                        generated_by = Some(rule);
+                    } else {
+                        generated_by = cargo_output_rule(&rel, &cargo_roots, &mut f)?;
+                    }
                 }
                 Ok((allocation, f))
             });
-            let kind = if generated_by.is_some() {
+            let kind = if is_vcs {
+                "vcs"
+            } else if generated_by.is_some() {
                 "generated"
             } else {
                 filter(&rel, profiles)

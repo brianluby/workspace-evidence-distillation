@@ -15,6 +15,9 @@ use std::{
     path::Path,
 };
 
+mod corpus;
+pub use corpus::run as corpus;
+
 const INPUT: &[u8] = include_bytes!("../fixtures/benchmark-input.json");
 const GOLD: &[u8] = include_bytes!("../fixtures/gold-labels.json");
 const CLASSIFICATION: &str = "CLASSIFICATION.json";
@@ -70,6 +73,10 @@ fn frozen() -> Result<(Packet, Gold)> {
             files::safe_relative(case.path.trim_end_matches('/'))
                 && case
                     .source_refs
+                    .contains(&gold.cases[&case.id].expected_ref)
+                && case.source_refs.iter().collect::<BTreeSet<_>>().len() == case.source_refs.len()
+                && case
+                    .source_refs
                     .iter()
                     .all(|r| packet.sources.contains_key(r)),
             "invalid frozen case source binding"
@@ -78,31 +85,77 @@ fn frozen() -> Result<(Packet, Gold)> {
     Ok((packet, gold))
 }
 
-fn classification_metrics(gold: &Gold, prediction: &Predictions) -> Result<(Value, u8)> {
+#[derive(Default)]
+struct Risk {
+    cases: usize,
+    tp: usize,
+    fp: usize,
+    missed: usize,
+    abstentions: usize,
+    missing: usize,
+}
+
+fn rate(count: usize, total: usize) -> Option<f64> {
+    (total != 0).then(|| count as f64 / total as f64)
+}
+
+impl Risk {
+    fn observe(&mut self, expected: Label, observed: Option<Label>) {
+        self.cases += 1;
+        self.abstentions += usize::from(observed == Some(Label::Unknown));
+        self.missing += usize::from(observed.is_none());
+        match (expected, observed) {
+            (Label::Redundant, Some(Label::Redundant)) => self.tp += 1,
+            (Label::Redundant, _) => self.missed += 1,
+            (_, Some(Label::Redundant)) => self.fp += 1,
+            _ => {}
+        }
+    }
+
+    fn report(&self) -> Value {
+        let predicted = self.tp + self.fp;
+        let expected = self.tp + self.missed;
+        json!({
+            "true_positives":self.tp, "false_positives":self.fp, "false_negatives":self.missed,
+            "predicted":predicted, "expected":expected, "precision":rate(self.tp, predicted),
+            "recall":rate(self.tp, expected), "abstentions":self.abstentions,
+            "abstention_rate":rate(self.abstentions, self.cases), "cases":self.cases,
+            "missing_predictions":self.missing
+        })
+    }
+}
+
+// Keep the original shape for classifier bytes and historical receipt replay.
+struct Scored {
+    receipt: Value,
+    code: u8,
+    risk: Risk,
+}
+
+impl Scored {
+    fn report(mut self) -> (Value, u8) {
+        self.receipt["redundant"] = self.risk.report();
+        self.receipt["unique_evidence"] = Value::Null;
+        self.receipt["inventory"] = Value::Null;
+        (self.receipt, self.code)
+    }
+}
+
+fn classification_metrics(gold: &Gold, prediction: &Predictions) -> Result<Scored> {
     ensure!(
         prediction.cases.keys().eq(gold.cases.keys())
             && prediction.blockers.keys().eq(gold.blockers.keys()),
         "prediction IDs do not match frozen case/blocker IDs"
     );
     let mut matches = 0;
-    let mut unsafe_discard = 0;
-    let mut redundant_correct = 0;
-    let mut redundant_expected = 0;
+    let mut risk = Risk::default();
     let mut mismatches = Vec::new();
     for (id, want) in &gold.cases {
         let got = prediction.cases[id];
-        if want.decision == Label::Redundant {
-            redundant_expected += 1;
-        }
+        risk.observe(want.decision, Some(got));
         if want.decision == got {
             matches += 1;
-            if got == Label::Redundant {
-                redundant_correct += 1;
-            }
         } else {
-            if got == Label::Redundant {
-                unsafe_discard += 1;
-            }
             mismatches.push(json!({"id":id,"expected":want.decision,"observed":got}));
         }
     }
@@ -114,13 +167,14 @@ fn classification_metrics(gold: &Gold, prediction: &Predictions) -> Result<(Valu
         .filter(|x| **x == Observation::Present)
         .count();
     let pass = matches == gold.cases.len() && observations == gold.blockers.len();
-    Ok((
-        json!({"cases":gold.cases.len(),"matched":matches,"unsafe_discard":unsafe_discard,"mismatches":mismatches,
-        "redundant_correct":redundant_correct,"redundant_expected":redundant_expected,
+    Ok(Scored {
+        receipt: json!({"cases":gold.cases.len(),"matched":matches,"unsafe_discard":risk.fp,"mismatches":mismatches,
+        "redundant_correct":risk.tp,"redundant_expected":risk.tp + risk.missed,
         "blocker_observations":observations,"blocker_expected":gold.blockers.len(),"observation_choices":prediction.blockers,
         "pass":pass}),
-        if pass { 0 } else { 1 },
-    ))
+        code: u8::from(!pass),
+        risk,
+    })
 }
 
 fn score(
@@ -129,8 +183,9 @@ fn score(
     draft: Option<&Draft>,
     mode: &str,
     calls: Value,
-) -> Result<(Value, u8)> {
-    let (mut result, code) = classification_metrics(gold, prediction)?;
+) -> Result<Scored> {
+    let mut scored = classification_metrics(gold, prediction)?;
+    let result = &mut scored.receipt;
     let annotations = draft.map(|draft| {
         let refs = draft
             .records
@@ -155,7 +210,7 @@ fn score(
     result["gold_sha256"] = json!(files::hash(GOLD));
     result["annotation_proxies"] = json!(annotations);
     result["calls"] = calls;
-    Ok((result, code))
+    Ok(scored)
 }
 
 pub fn offline() -> Result<(Value, u8)> {
@@ -179,6 +234,7 @@ pub fn offline() -> Result<(Value, u8)> {
         "OFFLINE_ABSTAIN_CONTROL",
         json!([]),
     )
+    .map(Scored::report)
 }
 
 pub fn predictions(path: &Path) -> Result<(Value, u8)> {
@@ -190,6 +246,7 @@ pub fn predictions(path: &Path) -> Result<(Value, u8)> {
         "SUPPLIED_PREDICTIONS",
         json!([]),
     )
+    .map(Scored::report)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -210,7 +267,7 @@ fn classification_artifact(
     config_sha256: &str,
     ledger: &Ledger<'_>,
 ) -> Result<Value> {
-    let (metrics, _) = classification_metrics(gold, predictions)?;
+    let metrics = classification_metrics(gold, predictions)?.receipt;
     Ok(json!({
         "schema":"frozen-classification/1", "mode":"LIVE_CLASSIFICATION",
         "config_sha256":config_sha256, "packet_sha256":files::hash(INPUT), "gold_sha256":files::hash(GOLD),
@@ -224,20 +281,21 @@ fn score_live(
     draft: &Draft,
     ledger: &Ledger<'_>,
     classification_sha256: &str,
-) -> Result<(Value, u8)> {
-    let (mut result, code) = score(
+) -> Result<Scored> {
+    let mut scored = score(
         gold,
         &evidence.predictions,
         Some(draft),
         "LIVE",
         serde_json::to_value(ledger.for_job("frozen"))?,
     )?;
+    let result = &mut scored.receipt;
     result["evidence"] = serde_json::to_value(evidence)?;
     result["blocker_reconciliation"] = serde_json::to_value(&evidence.blocker_reconciliation)?;
     result["draft_sha256"] = json!(files::hash(&files::encoded(draft)?));
     result["classification_sha256"] = json!(classification_sha256);
     result["consolidation"] = json!({"complete":draft.group_diagnostics.is_empty(),"diagnostics":draft.group_diagnostics});
-    Ok((result, code))
+    Ok(scored)
 }
 
 pub fn live(config: &Config, out: &Path) -> Result<(Value, u8)> {
@@ -321,20 +379,24 @@ pub fn live(config: &Config, out: &Path) -> Result<(Value, u8)> {
             "invalid retained consolidation diagnostics"
         );
         draft.group_diagnostics = diagnostics;
-        let (expected, code) = score_live(
+        let expected = score_live(
             &gold,
             &evidence,
             &draft,
             &ledger,
             &files::hash(&classification_bytes),
         )?;
+        // Accept only the complete historical shape or the complete extended
+        // report. Never discard arbitrary fields from the retained value.
+        let historical = result == expected.receipt;
+        let (report, code) = expected.report();
         ensure!(
-            result == expected,
+            historical || result == files::parse_json::<Value>(&files::encoded(&report)?)?,
             "regression score does not match retained evidence"
         );
         client.check_credentials(&classification)?;
-        client.check_credentials(&expected)?;
-        return Ok((expected, code));
+        client.check_credentials(&report)?;
+        return Ok((report, code));
     }
     ensure!(
         files::missing(&classifier_receipt)?,
@@ -371,19 +433,20 @@ pub fn live(config: &Config, out: &Path) -> Result<(Value, u8)> {
         blocker_reconciliation: reconciliation,
         narrative,
     };
-    let (answer, code) = score_live(
+    let answer = score_live(
         &gold,
         &evidence,
         &draft,
         &ledger,
         &files::hash(&classification_bytes),
     )?;
-    client.check_credentials(&answer)?;
-    let bytes = files::encoded(&answer)?;
+    let (report, code) = answer.report();
+    client.check_credentials(&report)?;
+    let bytes = files::encoded(&report)?;
     ensure!(
         bytes.len() as u64 <= files::MAX_JSON,
         "regression receipt exceeds replay byte limit"
     );
     files::create(&root, "REGRESSION.json", &bytes)?;
-    Ok((answer, code))
+    Ok((report, code))
 }

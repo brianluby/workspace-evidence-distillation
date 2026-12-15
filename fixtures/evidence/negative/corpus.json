@@ -1,0 +1,21 @@
+{
+  "schema": "evidence-corpus/1",
+  "cases": {
+    "base.txt": {"decision":"REDUNDANT", "sha256":"d372e664a356bbec61a916455fb66235f2b42d54bfcb31b87bd1a213cc66af52", "copies":["copy.txt"], "expected_ref":"actual.txt"},
+    "other.txt": {"decision":"REDUNDANT", "sha256":"047bddc969ddfa2979d57b51987a4b1b194af30ff17878e690841a5400c6bd12", "copies":["second.txt"], "expected_ref":"other.txt"},
+    "only.log": {"decision":"RETAIN", "sha256":"d4a63c82a5d8100d0840600bc14ee45ada82243bb3dd6e29de609a64b3bf71a9"},
+    "pending-copy.txt": {"decision":"UNKNOWN", "sha256":"271d6195adffcf00c571be5bada8858dbdda2bf1681d042e04bf5a3e82f4ef3a", "copies":["pending.txt"]},
+    "unique.md": {"decision":"RETAIN", "sha256":"f6baa2f4f7c44e8ebbad42179c94ca9903b779853e0ab0b636df8cc85f4e2627"}
+  },
+  "references": {
+    "actual.txt": "d372e664a356bbec61a916455fb66235f2b42d54bfcb31b87bd1a213cc66af52",
+    "other.txt": "047bddc969ddfa2979d57b51987a4b1b194af30ff17878e690841a5400c6bd12"
+  },
+  "policy": {
+    "base.txt": {"kind":"vault", "reference":"actual.txt"},
+    "other.txt": {"kind":"vault", "reference":"actual.txt"},
+    "only.log": {"kind":"none"},
+    "pending-copy.txt": {"kind":"none"},
+    "unique.md": {"kind":"vault", "reference":"other.txt"}
+  }
+}

@@ -23,11 +23,27 @@ pub fn check_text(value: &str) -> Result<()> {
     Ok(())
 }
 
+/// Extensions that identify ordinary source or documentation files. A file with
+/// one of these is not a configuration store, even when its stem is "config",
+/// "auth" or "accounts"; its text is still scanned for real secrets.
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "rs", "py", "js", "ts", "tsx", "jsx", "go", "c", "h", "cc", "cpp", "hpp", "java", "kt",
+    "rb", "php", "cs", "swift", "m", "lua", "sh", "bash", "ps1", "psm1", "pl", "scala",
+    "clj", "ex", "exs", "erl", "hs", "ml", "nim", "zig", "v", "md", "rst",
+];
+
 pub fn check_path(path: &str) -> Result<()> {
     check_text(path)?;
     for part in path.split('/') {
         let p = part.to_ascii_lowercase();
         let stem = p.split('.').next().unwrap_or_default();
+        let extension = p.rsplit_once('.').map(|(_, ext)| ext).unwrap_or_default();
+        // The bare-stem rule targets configuration files and credential stores
+        // (a `config` directory, an extensionless `auth` file). An ordinary
+        // source file such as `src/config.rs` is not one, so the stem rule is
+        // skipped for source extensions; every other rule below, and content
+        // detection, still applies to it.
+        let source_like = SOURCE_EXTENSIONS.contains(&extension);
         ensure!(
             !p.starts_with(".env")
                 && !p.starts_with("id_rsa")
@@ -46,7 +62,7 @@ pub fn check_path(path: &str) -> Result<()> {
                 ]
                 .iter()
                 .any(|s| p.contains(s))
-                && !["config", "auth", "accounts"].contains(&stem)
+                && (source_like || !["config", "auth", "accounts"].contains(&stem))
                 && ![
                     ".key", ".pem", ".p12", ".pfx", ".kdbx", ".pdf", ".docx", ".xlsx", ".pptx",
                     ".eml", ".sqlite", ".duckdb"
@@ -106,5 +122,31 @@ mod tests {
         assert!(check_path("a/.env.local").is_err());
         assert!(check_path("relative/review.md").is_ok());
         assert!(SafePacket::new(serde_json::json!({"file":{"excerpt":marker}})).is_err());
+    }
+
+    #[test]
+    fn source_files_are_not_configuration_stores() {
+        assert!(check_path("src/config.rs").is_ok());
+        assert!(check_path("src/auth.rs").is_ok());
+        assert!(check_path("crates/app/src/accounts.py").is_ok());
+        assert!(check_path("tests/siwc_auth.rs").is_ok());
+        // Content detection is unchanged: secret-shaped text is still refused.
+        let marker = ["api", "_key=synthetic-value"].concat();
+        assert!(check_text(&marker).is_err());
+        // A sensitive word in the name still fails closed, source or not.
+        assert!(check_path("src/secrets.rs").is_err());
+        assert!(check_path("src/token_store.py").is_err());
+    }
+
+    #[test]
+    fn sensitive_configuration_paths_fail_closed() {
+        assert!(check_path("config").is_err());
+        assert!(check_path("config/credentials.json").is_err());
+        assert!(check_path("auth").is_err());
+        assert!(check_path("accounts").is_err());
+        assert!(check_path("config.toml").is_err());
+        assert!(check_path("a/.env.local").is_err());
+        assert!(check_path("keys/id_rsa").is_err());
+        assert!(check_path("certs/server.pem").is_err());
     }
 }

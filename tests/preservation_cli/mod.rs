@@ -209,6 +209,9 @@ fn controller_dependency_review_must_be_fresh_and_bound_to_exact_receipt() {
     let pass = ok(check(&pin_of_clear));
     assert_eq!(pass["status"], "PRESERVATION_GATE_PASS");
     assert_eq!(pass["dependency_review_sha256"], pin_of_clear);
+    // The gate must carry the validated review timestamp so consumers can
+    // enforce freshness on the verdict itself instead of re-deriving it.
+    assert_eq!(pass["reviewed_at_unix_seconds"], clear["reviewed_at_unix_seconds"]);
     denied(check(&"A".repeat(64)), "invalid dependency review SHA-256");
     let mut edited = fs::read(&review).unwrap();
     edited.push(b'\n'); // Same parsed JSON, different pinned bytes.

@@ -7,7 +7,20 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// General bound for JSON supplied by a peer, an operator or a response body
+/// (dependency review, prior-hold receipts, regression receipt, provider
+/// attempts).
 pub const MAX_JSON: u64 = 8 * 1024 * 1024;
+/// Bound for JSON this tool writes itself and re-reads (workspace config,
+/// completion receipt, completion manifest). These artifacts grow with the
+/// number of candidate records in a workspace, so they are bounded separately
+/// from peer-supplied input.
+pub const MAX_ARTIFACT_JSON: u64 = 128 * 1024 * 1024;
+/// Maximum records in one workspace package, and the per-workspace cap on
+/// `preserved` and `reviewed` policy entries. Bounded so a malformed or
+/// hostile input cannot make memory unbounded, large enough for a whole
+/// multi-thousand-file workspace to be retired in one exact package.
+pub const MAX_RECORDS: usize = 65_536;
 
 pub fn linked(m: &Metadata) -> bool {
     #[cfg(windows)]
@@ -165,7 +178,11 @@ pub fn read_bounded(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
 }
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
-    parse_json(&read_bounded(file(path)?, MAX_JSON)?)
+    read_json_bounded(path, MAX_JSON)
+}
+
+pub fn read_json_bounded<T: DeserializeOwned>(path: &Path, limit: u64) -> Result<T> {
+    parse_json(&read_bounded(file(path)?, limit)?)
 }
 
 pub fn parse_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
@@ -238,4 +255,30 @@ pub fn ensure_dir(parent: &Path, name: &str) -> Result<PathBuf> {
         Err(e) => return Err(e.into()),
     }
     directory(&path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artifact_json_bound_is_separate_from_peer_input_bound() {
+        let dir = std::env::temp_dir().join(format!(
+            "evidence-distill-files-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("large.json");
+        let payload = "a".repeat(MAX_JSON as usize + 1024);
+        fs::write(&path, format!("\"{payload}\"")).unwrap();
+        assert!(
+            read_json::<String>(&path).is_err(),
+            "peer-supplied bound must still reject a document over MAX_JSON"
+        );
+        assert_eq!(
+            read_json_bounded::<String>(&path, MAX_ARTIFACT_JSON).unwrap(),
+            payload
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

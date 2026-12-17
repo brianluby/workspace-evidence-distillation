@@ -19,7 +19,7 @@ fn receipt(out: &Path, id: &str, expected: Option<&str>) -> Result<Receipt> {
         !files::missing(&path)?,
         "MISSING_COMPLETION_RECEIPT: completion receipt .receipts/{id}.json is missing; retain completion receipts as durable recovery evidence or use recover manifest-* with a pinned MANIFEST.json"
     );
-    let raw = files::read_bounded(files::file(&path)?, files::MAX_JSON)?;
+    let raw = files::read_bounded(files::file(&path)?, files::MAX_ARTIFACT_JSON)?;
     if let Some(expected) = expected {
         ensure!(
             files::is_hash(expected) && files::hash(&raw) == expected,
@@ -363,7 +363,7 @@ pub fn recover_from_manifest(
         .filter(|s| files::safe_relative(s))
         .context("invalid manifest filename")?;
     let path = pkg_dir.join(name);
-    let raw = files::read_bounded(files::file(&path)?, files::MAX_JSON)?;
+    let raw = files::read_bounded(files::file(&path)?, files::MAX_ARTIFACT_JSON)?;
     ensure!(files::hash(&raw) == manifest_pin, "manifest digest mismatch");
     let mut manifest: Value = files::parse_json(&raw)?;
     let id = manifest["id"]
@@ -728,8 +728,8 @@ pub fn retirement_check(
     let dest = out.join(&id);
     verify_package(&dest, &r)?;
     if let Some(artifact) = r.artifacts.get(MANIFEST) {
-        let manifest: Value =
-            files::parse_json(&read_verified(&dest, artifact, MANIFEST, files::MAX_JSON)?)?;
+        let bytes = read_verified(&dest, artifact, MANIFEST, files::MAX_ARTIFACT_JSON)?;
+        let manifest: Value = files::parse_json(&bytes)?;
         ensure!(
             manifest["blocking_findings"]
                 .as_array()

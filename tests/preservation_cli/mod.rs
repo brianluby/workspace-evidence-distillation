@@ -1912,3 +1912,47 @@ fn multi_record_single_mirror_aggregation_separates_reachable_from_unreachable()
     assert_eq!(rec_one["decision"], "REDUNDANT");
     assert_eq!(rec_two["decision"], "UNKNOWN");
 }
+
+#[test]
+fn a_workspace_larger_than_the_old_fixed_caps_is_preserved_as_one_package() {
+    let lab = Lab::new();
+    let source = lab.dir("source");
+    let out = lab.dir("out");
+    let cfg = lab.0.join("policy.json");
+    // Over the former 1,024-entry policy cap and the former 4,096-record cap.
+    let count = 4_200usize;
+    let mut reviewed = serde_json::Map::new();
+    for i in 0..count {
+        let bytes = format!("unique content {i}\n");
+        fs::write(source.join(format!("f{i:05}.txt")), &bytes).unwrap();
+        if i == 0 {
+            continue;
+        }
+        reviewed.insert(
+            sha(bytes.as_bytes()),
+            json!({"kind":"immaterial","rationale":"generated probe content, no evidence value"}),
+        );
+    }
+    let identity = ok(cli(&["identity"], &[&source]));
+    let id = identity["id"].as_str().unwrap();
+    put_json(
+        &cfg,
+        json!({"workspaces":{(id):{
+            "archive":{"f00000.txt":{"sha256":sha(b"unique content 0\n"),"justification":"exact bytes required for the large-package probe","adjudicate":true}},
+            "reviewed":reviewed,
+            "acknowledge_filters":true,
+            "acknowledge_no_prior_holds":true,
+            "acknowledge_no_reference_authorities":true,
+        }}}),
+    );
+    let run = ok(cli(&["batch", "--offline"], &[&cfg, &out, &source]));
+    assert_eq!(
+        run["workspaces"][0]["recommendation"],
+        "READY_FOR_OWNER_REVIEW"
+    );
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(out.join(id).join("MANIFEST.json")).unwrap()).unwrap();
+    assert_eq!(manifest["records"].as_array().unwrap().len(), count);
+    let receipt_pin = pin(&out, id);
+    ok(check(&cfg, &out, &source, &receipt_pin));
+}

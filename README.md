@@ -85,7 +85,7 @@ These figures come from the storage-recovery program that used this CLI on one W
 
 | Measure | Value | Attribution |
 |---|---|---|
-| Disk space reclaimed | **188.50 GB** (175.55 GiB), measured | Sum of per-packet free-space deltas across three campaigns (C1 140.61 GB, C2 15.45 GB, C3 32.44 GB); each byte was freed once, packets ran sequentially |
+| Disk space reclaimed | **216.59 GB** (201.71 GiB), measured | Sum of per-packet free-space deltas across four campaigns (C1 140.61 GB, C2 15.45 GB, C3 32.44 GB, C4 28.09 GB); each byte was freed once, packets ran sequentially |
 | Model calls | **10** | One 2026-12-07 session over OpenRouter: 5 free-tier decision calls (Perplexity decider, $0) and 5 generation calls (Nemotron 3.5 Lightning); none used SubQ Savant, and the deterministic and preservation path made **0** calls |
 | Tokens | **24,152** (20,578 input / 3,574 output) | The same 10 calls |
 | Inference cost | **$0.0005303** | The same 10 calls, provider-reported; incurred entirely by the 5 generation calls |

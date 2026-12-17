@@ -52,6 +52,10 @@ When a workspace's delta is already contained in a live line, do not hand-preser
 
 Attestation is only for content byte-identical to a reachable Git object, and only after verification. Commit containment alone is insufficient; modified, untracked or unverifiable content stays subject to preservation and review.
 
+### Scoped inventories for large roots
+
+A root whose inventory exceeds `MAX_ENTRIES` (200,000 entries) or whose records exceed a per-workspace policy cap (1,024 `reviewed`/`share`/`preserved`, 32 `archive`) is scoped, not refused. Inventory each subdirectory as its own workspace root and give each scope its own section in one `batch`: the limits are per workspace, so they compose across the batch instead of blocking. Align scopes to disposition boundaries (unique results and reports separate from reproducible datasets) so each scope receives one honest disposition. Do not raise a limit to make a scope fit.
+
 ## Logical unit verification
 
 ### Unit manifests and completeness (`wed-unit/1`)

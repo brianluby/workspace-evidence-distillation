@@ -869,7 +869,7 @@ pub fn retirement_check(
         "archive_sha256": r.artifacts.get(ZIP).map(|a| &a.sha256),
     });
     Ok(
-        json!({"status":"PRESERVATION_GATE_PASS","id":id,"snapshot":r.snapshot,"receipt_sha256":pin,"config_sha256":config,"dependency_review_sha256":review_pin,"static_references_verified":references,"exact_records_verified":exact,"repositories_verified":verified_repos.len(),"holds_resolved":resolved_holds.len(),"recovery_inputs":recovery_inputs,"size_exception":r.size_exception}),
+        json!({"status":"PRESERVATION_GATE_PASS","id":id,"snapshot":r.snapshot,"receipt_sha256":pin,"config_sha256":config,"dependency_review_sha256":review_pin,"reviewed_at_unix_seconds":dependency_review.reviewed_at_unix_seconds,"static_references_verified":references,"exact_records_verified":exact,"repositories_verified":verified_repos.len(),"holds_resolved":resolved_holds.len(),"recovery_inputs":recovery_inputs,"size_exception":r.size_exception}),
     )
 }
 

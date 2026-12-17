@@ -39,6 +39,23 @@ Only `CLEAR` can pass. The CLI checks the actual bytes, workspace and receipt bi
 - Limits per workspace: 32 explicit file/directory declarations, 128 entries across the scope, 256 KiB per authority, 4 MiB total authority input, and 4,096 path literals. The pinned dependency-review file is read under the general `MAX_JSON` bound (8 MiB), so a review within the documented entry/literal limits is loadable; larger files fail closed. Unreadable, linked, malformed, and over-limit authorities fail closed. UNC, `\\.\`, and other device-path literals are unsupported and fail closed with an explicit diagnostic; use the `\\?\C:\` drive spelling when an extended path is needed. Authority/request contents are not emitted to providers. The independently observed pair set must match the pinned review, and any detected reference into the workspace is `ACTIVE_OPERATIONAL_REFERENCE` even when the original has a valid archive.
 - To verify a relocation, the declared live authority must already point at the pinned target under the approved persistent root. Pin the exact original inventory digest and verify the target's actual size and digest. A copy that is not referenced does not clear a dependency; the CLI never changes a wrapper. Keep persistent assets and the reference authorities outside **every** retirement path and quiescent through the separate apply-time checks. Neither a static-reference pass nor preservation readiness is approval to retire.
 
+### Deterministic attestation of Git-recoverable content
+
+When a workspace's delta is already contained in a live line, do not hand-preserve files and do not spend model calls. Build the `reviewed` map deterministically from the pinned inventory:
+
+1. `evidence-distill inventory WORKSPACE > inventory.json` - exact per-file SHA-256.
+2. Prove the tree is clean (`git status --porcelain --untracked-files=all`) and `HEAD` is contained in a live line (`git merge-base --is-ancestor HEAD <line>`).
+3. For each candidate whose path is tracked, add `reviewed[sha256] = {"kind":"distilled","finding":"identical to main-line git blob at HEAD <short>; content recoverable from the repository object store"}`.
+4. Never attest git recoverability for an untracked or modified candidate: mark it `immaterial` with a rationale, or leave it to preservation (`archive` or the package).
+5. `batch --offline` with the augmented config; the completion receipt should be `READY_FOR_OWNER_REVIEW` with no issues.
+6. Pin a fresh `dependency-review/2` and run `retirement-check`; the gate echoes the validated `reviewed_at_unix_seconds`.
+
+Attestation is only for content byte-identical to a reachable Git object, and only after verification. Commit containment alone is insufficient; modified, untracked or unverifiable content stays subject to preservation and review.
+
+### Scoped inventories for large roots
+
+A root whose inventory exceeds `MAX_ENTRIES` (200,000 entries) or whose records exceed a per-workspace policy cap (1,024 `reviewed`/`share`/`preserved`, 32 `archive`) is scoped, not refused. Inventory each subdirectory as its own workspace root and give each scope its own section in one `batch`: the limits are per workspace, so they compose across the batch instead of blocking. Align scopes to disposition boundaries (unique results and reports separate from reproducible datasets) so each scope receives one honest disposition. Do not raise a limit to make a scope fit.
+
 ## Logical unit verification
 
 ### Unit manifests and completeness (`wed-unit/1`)

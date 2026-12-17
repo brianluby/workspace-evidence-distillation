@@ -17,7 +17,7 @@ use std::{
     time::Instant,
 };
 
-const MAX_RECORDS: usize = 4096;
+const MAX_RECORDS: usize = files::MAX_RECORDS;
 const SUMMARY: &str = "SUMMARY.md";
 const MANIFEST: &str = "MANIFEST.json";
 const ZIP: &str = "ESSENTIAL.zip";
@@ -279,7 +279,7 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
             verify_package(&dest, &row)?;
             let bytes = files::encoded(&row)?;
             ensure!(
-                bytes.len() as u64 <= files::MAX_JSON,
+                bytes.len() as u64 <= files::MAX_ARTIFACT_JSON,
                 "completion receipt too large"
             );
             files::create(&receipts, &name, &bytes)?;
@@ -302,7 +302,7 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
         // so the recorded package size doesn't recursively include its serialization.
         let receipt_file = files::file(&receipt)?;
         let receipt_extent = files::extent(&receipt_file)?.allocated;
-        let receipt_bytes = files::read_bounded(receipt_file, files::MAX_JSON)?;
+        let receipt_bytes = files::read_bounded(receipt_file, files::MAX_ARTIFACT_JSON)?;
         let receipt_sha256 = files::hash(&receipt_bytes);
         cohorts.push((
             root.clone(),
@@ -590,8 +590,8 @@ fn verify_completed(dest: &Path, r: &Receipt, policy: &Workspace, plan: &Plan<'_
 
 fn completion_records(dest: &Path, r: &Receipt) -> Result<Vec<Record>> {
     let records: Vec<Record> = if let Some(artifact) = r.artifacts.get(MANIFEST) {
-        let mut manifest: Value =
-            files::parse_json(&read_verified(dest, artifact, MANIFEST, files::MAX_JSON)?)?;
+        let bytes = read_verified(dest, artifact, MANIFEST, files::MAX_ARTIFACT_JSON)?;
+        let mut manifest: Value = files::parse_json(&bytes)?;
         ensure!(
             manifest["schema"] == "workspace-evidence/1"
                 && manifest["id"] == r.id
@@ -1653,7 +1653,7 @@ fn publish(
         };
         let (summary, manifest) = render(&plan.issues)?;
         ensure!(
-            manifest.len() as u64 <= files::MAX_JSON,
+            manifest.len() as u64 <= files::MAX_ARTIFACT_JSON,
             "manifest limit exceeded"
         );
         for (name, bytes) in [

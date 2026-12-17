@@ -13,6 +13,8 @@ JSON only; duplicate and unknown fields are rejected. No key values belong in co
 
 `max_calls`: 1–256, all attempts including 429s. `max_spend_microusd`: integer millionths of USD, 0–10,000,000; it is the batch-wide fence and must be positive for any paid route. `rate_retries`: 0–3; `timeout_seconds`: 1–90; `batch_items`: 1–32. A single batch has at most 64 explicit, non-overlapping workspace roots. See [Providers](PROVIDERS.md) for explicit paid, compatible and SubQ routes; none is selected automatically.
 
+Workspace policy entries are bounded per workspace: at most 65,536 `preserved` pins and 65,536 `reviewed` findings (plus the unchanged `share` 1,024 and `archive` 32 bounds), and one package holds at most 65,536 records. The bounds are generous enough for a whole multi-thousand-file workspace to be retired as one exact package, and still finite so malformed input cannot make memory unbounded. The workspace config, completion receipt and completion manifest are self-produced artifacts read under a separate 128 MiB bound; peer-supplied JSON (dependency review, prior-hold receipts, regression receipts) stays at 8 MiB. See [Validation](VALIDATION.md) for the measured sizes and runtime at the largest validated workspace.
+
 `decision.legacy_contract` (OpenRouter only, default `false`) selects the legacy typed Decisions request/response shape and omits the Decisions-specific provider preferences. Leave it unset for normal use.
 
 ## Optional cohort analysis

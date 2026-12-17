@@ -356,7 +356,7 @@ pub struct HoldResolution {
 
 impl Config {
     pub fn load(file: &Path) -> Result<Self> {
-        let c: Self = files::read_json(file)
+        let c: Self = files::read_json_bounded(file, files::MAX_ARTIFACT_JSON)
             .with_context(|| format!("invalid config {}", file.display()))?;
         c.limits.validate()?;
         if let Some(analysis) = &c.analysis {
@@ -388,10 +388,15 @@ impl Workspace {
         );
         self.reference_authorities.validate()?;
         ensure!(
-            self.share.len() <= 1024 && self.archive.len() <= 32 && self.preserved.len() <= 1024,
+            self.share.len() <= 1024
+                && self.archive.len() <= 32
+                && self.preserved.len() <= files::MAX_RECORDS,
             "workspace policy entry limit exceeded"
         );
-        ensure!(self.reviewed.len() <= 1024, "reviewed entry limit exceeded");
+        ensure!(
+            self.reviewed.len() <= files::MAX_RECORDS,
+            "reviewed entry limit exceeded"
+        );
         for (sha, review) in &self.reviewed {
             ensure!(
                 files::is_hash(sha) && !self.preserved.contains_key(sha),
@@ -607,5 +612,36 @@ mod tests {
         );
         assert_eq!(value["workspaces"][&id]["profiles"][0], "python");
         assert_ne!(plain.hash().unwrap(), set.hash().unwrap());
+    }
+
+    #[test]
+    fn workspace_policy_accepts_a_whole_large_workspace_but_stays_bounded() {
+        let mut workspace = Workspace::default();
+        for i in 0..files::MAX_RECORDS {
+            workspace.preserved.insert(
+                format!("{i:064x}"),
+                Preservation::Git {
+                    git_dir: PathBuf::from("C:/mirror.git"),
+                    commit: "a".repeat(40),
+                    path: format!("dir/file-{i}.txt"),
+                },
+            );
+        }
+        workspace.validate().unwrap();
+        workspace.preserved.insert(
+            format!("{:064x}", files::MAX_RECORDS),
+            Preservation::Git {
+                git_dir: PathBuf::from("C:/mirror.git"),
+                commit: "a".repeat(40),
+                path: "one-too-many.txt".into(),
+            },
+        );
+        assert!(
+            workspace
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("entry limit")
+        );
     }
 }

@@ -1953,6 +1953,10 @@ fn a_workspace_larger_than_the_old_fixed_caps_is_preserved_as_one_package() {
     let manifest: Value =
         serde_json::from_slice(&fs::read(out.join(id).join("MANIFEST.json")).unwrap()).unwrap();
     assert_eq!(manifest["records"].as_array().unwrap().len(), count);
+    // Re-running the same output resumes from the completion receipt instead of
+    // refusing it: the receipt is a self-produced artifact, not peer input.
+    let again = ok(cli(&["batch", "--offline"], &[&cfg, &out, &source]));
+    assert_eq!(again["workspaces"][0]["resumed"], true);
     let receipt_pin = pin(&out, id);
     ok(check(&cfg, &out, &source, &receipt_pin));
 }

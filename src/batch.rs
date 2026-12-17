@@ -249,7 +249,10 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
         let dest = out.join(&id);
         let resumed = !files::missing(&receipt)?;
         let result_row = if resumed {
-            let row: Receipt = files::read_json(&receipt)?;
+            // A prior completion receipt is a self-produced artifact and grows
+            // with the record count; the peer-input bound would refuse a large
+            // workspace on resume.
+            let row: Receipt = files::read_json_bounded(&receipt, files::MAX_ARTIFACT_JSON)?;
             ensure!(
                 row.id == id && row.snapshot == inv.snapshot,
                 "completed workspace snapshot changed; preserve output and start a new reviewed run"
@@ -325,7 +328,7 @@ pub fn run(c: &Config, out: &Path, paths: &[String], offline: bool) -> Result<Va
         Some(if existing.is_file() {
             // Resume must not spend again. Reuse only a report bound to the same
             // cohort; drift fails closed instead of calling or overwriting.
-            let prior: Value = files::read_json(&existing)?;
+            let prior: Value = files::read_json_bounded(&existing, files::MAX_ARTIFACT_JSON)?;
             let expected: serde_json::Map<String, Value> = cohorts
                 .iter()
                 .map(|(_, id, meta)| (id.clone(), json!(meta.snapshot)))
